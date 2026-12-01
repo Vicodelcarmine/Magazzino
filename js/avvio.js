@@ -160,25 +160,12 @@ function cornice(sezione, contenuto) {
       h("button", { class: "indietro", disabled: dietro == null, "aria-label": "Torna alla pagina precedente",
         onclick: () => { const dove = storia.indietro(qui); if (dove) location.hash = dove; } }, "‹ Indietro"),
       // La casina: da qualunque pagina, dritti alla Home.
-      h("a", { class: "pulsante casina" + (sezione === "casa" ? " qui" : ""), href: CASA, "aria-label": "Vai alla Home", title: "Home" }, "🏠")),
-    h("header", {},
-      h("div", { class: "locale" },
-        h("strong", {}, ctx.ristorante.nome),
-        ctx.ristorante.demo ? h("span", { class: "bollo" }, "esempio") : null,
-        ctx.titolare ? null : h("span", { class: "bollo" }, "dipendente")),
-      h("div", { class: "conto" },
-        h("span", { class: "bollo" + (nomeArchivio === "prova" ? "" : " attivo") }, nomeArchivio === "prova" ? "archivio di prova" : "archivio online"),
-        ctx.dati.stato().fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete" + (ctx.dati.stato().quando
-          ? ": dati delle " + new Date(ctx.dati.stato().quando).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })
-          : ": dati dell'ultima volta")) : null,
-        ctx.dati.stato().inAttesa ? h("a", { class: "bollo da_completare", href: "#/attesa" },
-          ctx.dati.stato().inAttesa + (ctx.dati.stato().inAttesa === 1 ? " operazione in attesa" : " operazioni in attesa") + " di rete") : null,
-        ctx.dati.stato().rifiutate ? h("a", { class: "bollo rifiutato", href: "#/attesa" },
-          ctx.dati.stato().rifiutate + (ctx.dati.stato().rifiutate === 1 ? " operazione rifiutata" : " operazioni rifiutate")) : null,
-        h("span", { class: "nota" }, archivio.utente().email),
-        h("button", { class: "leggero", onclick: () => { ricordaPreferito(null); ctx = null; storia.azzera(); parti(); } },
-          "Cambia ristorante"),
-        tastoEsci())),
+      h("a", { class: "pulsante casina" + (sezione === "casa" ? " qui" : ""), href: CASA, "aria-label": "Vai alla Home", title: "Home" }, "🏠"),
+      // Tutto a destra: un solo tasto per uscire o cambiare ristorante (prima occupavano una riga intera).
+      h("strong", { class: "nome-locale" }, ctx.ristorante.nome),
+      h("button", { class: "leggero esci", onclick: foglioEsci }, "Esci")),
+    // Sotto la barra resta una riga solo se c'è qualcosa da dire (prova, senza rete, operazioni ferme): di norma non occupa spazio.
+    avvisiTestata(),
     // Nella Home il menu in basso non serve (i riquadri portano già ovunque); nelle altre pagine resta, per muoversi senza tornare alla Home.
     sezione === "casa" ? null : h("nav", { class: "principale" }, VOCI.map((v) => {
       const qui = v[0] === sezione || (v[0] === "magazzino" && sezione === "inventario") || (v[0] === "piatti" && inAnagrafica(sezione)) || (v[0] === "spesa" && (sezione === "ordini" || sezione === "ordine-nuovo")) || (v[0] === "fatture" && sezione === "posta");
@@ -190,26 +177,52 @@ function cornice(sezione, contenuto) {
     h("footer", {}, "Versione " + VERSIONE));
 }
 
+function avvisiTestata() {
+  const st = ctx.dati.stato();
+  const voci = [
+    ctx.ristorante.demo ? h("span", { class: "bollo" }, "esempio") : null,
+    ctx.titolare ? null : h("span", { class: "bollo" }, "dipendente"),
+    nomeArchivio === "prova" ? h("span", { class: "bollo" }, "archivio di prova") : null,
+    st.fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete" + (st.quando
+      ? ": dati delle " + new Date(st.quando).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })
+      : ": dati dell'ultima volta")) : null,
+    st.inAttesa ? h("a", { class: "bollo da_completare", href: "#/attesa" },
+      st.inAttesa + (st.inAttesa === 1 ? " operazione in attesa" : " operazioni in attesa") + " di rete") : null,
+    st.rifiutate ? h("a", { class: "bollo rifiutato", href: "#/attesa" },
+      st.rifiutate + (st.rifiutate === 1 ? " operazione rifiutata" : " operazioni rifiutate")) : null,
+  ].filter(Boolean);
+  return voci.length ? h("header", {}, h("div", { class: "conto" }, voci)) : null;
+}
+
 // Uscendo, i dati di questo utente spariscono dal dispositivo: chi entra dopo non li trova.
 // Ma se ci sono operazioni non ancora spedite, uscire le farebbe perdere: prima lo si dice.
-function tastoEsci() {
+// Il tasto «Esci» apre un foglio con le due strade: cambiare ristorante oppure uscire dal programma.
+function foglioEsci() {
+  const chiudi = () => velo.remove();
   async function esci() {
+    chiudi();
     try { (await copiaLocale()).svuota(nomeArchivio + "|" + archivio.utente().id + "|"); } catch (e) { /* si esce lo stesso */ }
     try { localStorage.removeItem(chiaveInizio()); } catch (e) { /* niente da togliere */ }
     await archivio.esci(); ctx = null; storia.azzera(); parti();
   }
-  const guscio = h("span", { class: "conferma" });
-  const normale = h("button", { class: "leggero", onclick: async () => {
-    let inAttesa = 0;
-    try { inAttesa = (await ctx.dati.coda()).attesa.length; } catch (e) { inAttesa = 0; }
-    if (!inAttesa) return esci();
-    guscio.replaceChildren(
-      h("span", { class: "errore" }, "Hai " + inAttesa + " operazioni non ancora spedite: se esci adesso vanno perse."),
-      h("button", { onclick: () => guscio.replaceChildren(normale) }, "Resto"),
-      h("button", { class: "pericolo", onclick: esci }, "Esco lo stesso"));
-  } }, "Esci");
-  guscio.append(normale);
-  return guscio;
+  const avviso = h("div", { class: "conferma" });
+  const velo = h("div", { class: "velo", onclick: (ev) => { if (ev.target === velo) chiudi(); } },
+    h("div", { class: "foglio", role: "dialog", "aria-label": "Esci" },
+      h("div", { class: "testata" }, h("h3", {}, "Esci"), h("button", { type: "button", onclick: chiudi }, "Annulla")),
+      h("p", { class: "nota" }, "Sei dentro come " + archivio.utente().email + ", in «" + ctx.ristorante.nome + "»."),
+      h("div", { class: "azioni colonna" },
+        h("button", { type: "button", onclick: () => { chiudi(); ricordaPreferito(null); ctx = null; storia.azzera(); parti(); } }, "🔁 Cambia ristorante"),
+        h("button", { type: "button", class: "pericolo", onclick: async () => {
+          let inAttesa = 0;
+          try { inAttesa = (await ctx.dati.coda()).attesa.length; } catch (e) { inAttesa = 0; }
+          if (!inAttesa) return esci();
+          avviso.replaceChildren(
+            h("span", { class: "errore" }, "Hai " + inAttesa + " operazioni non ancora spedite: se esci adesso vanno perse."),
+            h("button", { type: "button", onclick: chiudi }, "Resto"),
+            h("button", { type: "button", class: "pericolo", onclick: esci }, "Esco lo stesso"));
+        } }, "🚪 Esci dal programma")),
+      avviso));
+  document.body.append(velo);
 }
 
 async function naviga() {

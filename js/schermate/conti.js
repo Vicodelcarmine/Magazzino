@@ -165,6 +165,62 @@ function chiediFornitore(titolo, fornitori, escluso, alScelto) {
   document.body.append(velo);
 }
 
+// «Ho comprato merce»: l'arrivo senza fattura, registrato da dove lo si cerca (la Spesa).
+// Si sceglie l'articolo scrivendone il nome, poi quantità, dove lo si è preso e (se si vuole) il prezzo.
+function tastoComprato(ctx, c, ridisegna) {
+  return h("button", { type: "button", class: "primario tasto-comprato", onclick: () => compraMerce(ctx, c, ridisegna) }, "🛒 Ho comprato merce (senza fattura)");
+}
+
+function compraMerce(ctx, c, ridisegna) {
+  const articoli = motore.cruscotto(c).filter((p) => p.attivo);
+  const fornitori = Array.from(c.fornitori.values()).filter((f) => f.attivo !== false).sort((x, y) => x.nome.localeCompare(y.nome, "it"));
+  const chiudi = () => velo.remove();
+  const corpo = h("div", {});
+  const fatti = h("ul", { class: "voci" });
+  let registrati = 0;
+  const scegli = () => {
+    const cerca = h("input", { type: "search", placeholder: "Scrivi il nome dell'articolo", "aria-label": "Cerca l'articolo comprato", autocomplete: "off" });
+    const lista = h("ul", { class: "lista risultati" });
+    const disegna = () => {
+      if (!cerca.value.trim()) { lista.replaceChildren(h("li", { class: "nota" }, "Scrivi le prime lettere: l'elenco si restringe.")); return; }
+      const trovati = filtra(articoli, cerca.value, "").slice(0, 12);
+      lista.replaceChildren(...trovati.map((a) => h("li", {}, h("button", { type: "button", class: "riga", onclick: () => quanto(a) },
+        h("strong", {}, a.nome), h("span", { class: "nota" }, "in magazzino: " + qta(a.giacenza) + " " + a.udm)))));
+      if (!trovati.length) lista.append(h("li", { class: "nota" }, "Nessun articolo così. Se è nuovo, crealo prima da Anagrafica → Articoli."));
+    };
+    cerca.addEventListener("input", disegna);
+    disegna();
+    corpo.replaceChildren(cerca, lista);
+    cerca.focus();
+  };
+  const quanto = (a) => {
+    corpo.replaceChildren(
+      h("p", {}, h("strong", {}, a.nome), " ", h("button", { type: "button", class: "leggero", onclick: scegli }, "cambia articolo")),
+      modulo([
+        campo("Quanta ne hai comprata (" + a.udm + ")", h("input", { name: "quantita", inputmode: "decimal", autocomplete: "off" })),
+        campo("Dove", scelta("fornitore_id", [["", "— acquisto diretto, senza fornitore —"]].concat(fornitori.map((f) => [f.id, f.nome])), "")),
+        campo("Prezzo al " + a.udm + " (€)", h("input", { name: "prezzo", inputmode: "decimal", autocomplete: "off" }),
+          "Facoltativo. Se scegli un fornitore, entra nel confronto dei prezzi."),
+      ], "Registra l'acquisto", async (d) => {
+        const n = await ctx.dati.registraCarico(a.id, d);
+        registrati += 1;
+        fatti.append(h("li", { class: "voce" }, h("span", {}, "✓ " + a.nome), h("strong", {}, qta(n.quantita) + " " + a.udm)));
+        fine.textContent = "Ho finito";
+        scegli();
+      }));
+    const primo = corpo.querySelector("input");
+    if (primo) primo.focus();
+  };
+  const fine = h("button", { type: "button", onclick: () => { chiudi(); if (registrati && ridisegna) ridisegna(); } }, "Annulla");
+  const velo = h("div", { class: "velo" },
+    h("div", { class: "foglio", role: "dialog", "aria-label": "Ho comprato merce" },
+      h("div", { class: "testata" }, h("h3", {}, "Ho comprato merce"), fine),
+      h("p", { class: "nota" }, "Per la merce presa senza fattura. Entra subito in magazzino."),
+      fatti, corpo));
+  document.body.append(velo);
+  scegli();
+}
+
 export async function spesa(ctx, ridisegna) {
   const c = await conti(ctx);
   const sp = motore.spesa(c);
@@ -199,6 +255,7 @@ export async function spesa(ctx, ridisegna) {
     h("div", { class: "filtri" },
       h("a", { class: "pulsante filtro attivo", href: "#/spesa" }, "Per fornitore (ordino)"),
       h("a", { class: "pulsante filtro", href: "#/spesa/unica" }, "Lista unica (vado io)")),
+    tastoComprato(ctx, c, ridisegna),
     aggiornamento(c),
     h("p", { class: "nota" }, "Quanto serve per i prossimi " + c.opz.giorniCopertura + " giorni, in base alle vendite degli ultimi "
       + c.opz.giorniStorico + ", alle ricette e allo sfrido, tolto quello che c'è in magazzino."),
@@ -335,6 +392,7 @@ export async function spesaUnica(ctx, ridisegna) {
     h("div", { class: "filtri" },
       h("a", { class: "pulsante filtro", href: "#/spesa" }, "Per fornitore (ordino)"),
       h("a", { class: "pulsante filtro attivo", href: "#/spesa/unica" }, "Lista unica (vado io)")),
+    tastoComprato(ctx, c, ridisegna),
     h("p", { class: "nota" }, "Tutto quello che serve, di qualunque fornitore, diviso per reparto. Spunta ciò che metti nel carrello: le spunte restano anche se chiudi l'app."),
     h("div", { class: "riquadri" },
       riquadro(String(sp.righe.length), "articoli da comprare"),

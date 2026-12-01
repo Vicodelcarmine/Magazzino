@@ -403,3 +403,11 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 /* Dove si scrive, selezionare e incollare deve restare possibile. */
 input, textarea, select, [contenteditable], .selezionabile { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 a, img { -webkit-user-drag: none; }
+
+/* ---------- «Esci» in alto a destra, accanto alla casina; «Ho comprato merce» nella Spesa ---------- */
+.barra-indietro .nome-locale { flex: 1; font-size: .9rem; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barra-indietro button.esci { margin-left: auto; }
+.cornice > header { padding: .5rem 0 .3rem; }
+.azioni.colonna { display: grid; gap: .6rem; }
+.azioni.colonna button { width: 100%; text-align: left; }
+button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
