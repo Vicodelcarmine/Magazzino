@@ -43,10 +43,41 @@ export function quantoTesto(r) {
   return numero(r.quantita) + " " + r.udm;
 }
 
-// Il messaggio da mandare con WhatsApp o per email.
-export function testoOrdine(ristorante, righe, nota) {
+// I prezzi concordati con un fornitore: per ogni articolo l'ultimo prezzo dei SUOI preventivi, fatto entro il giorno
+// dell'ordine e non scaduto quel giorno. Servono nel messaggio dell'ordine, perché il fornitore si ricordi lo sconto.
+// prezzi: le righe della tabella prezzi. Rende Map articolo_id → { prezzo (€ per unità), data }.
+export function prezziConcordati(prezzi, fornitoreId, giornoOrdine) {
+  const g = iso(new Date(giornoOrdine));
+  const out = new Map();
+  (prezzi || []).forEach((p) => {
+    if (p.fornitore_id !== fornitoreId || p.tipo !== "preventivo" || p.annullato_il || !(Number(p.prezzo_udm) > 0)) return;
+    const data = String(p.data || "").slice(0, 10);
+    if (!data || data > g) return;
+    if (p.valido_fino && String(p.valido_fino).slice(0, 10) < g) return;
+    const gia = out.get(p.articolo_id);
+    if (!gia || data > gia.data) out.set(p.articolo_id, { prezzo: Number(p.prezzo_udm), data: data });
+  });
+  return out;
+}
+
+const soldi = (n) => new Intl.NumberFormat("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(Number(n));
+// Come si scrive il prezzo concordato di una riga: «6,50 €/kg». Vuoto se per quell'articolo non c'è.
+export function prezzoTesto(r, concordati) {
+  const p = concordati && r.articolo_id ? concordati.get(r.articolo_id) : null;
+  return p ? soldi(p.prezzo) + " €/" + r.udm : "";
+}
+
+// Il messaggio da mandare con WhatsApp o per email. Con i prezzi concordati (se ce ne sono) accanto a ogni riga.
+export function testoOrdine(ristorante, righe, nota, concordati) {
+  let conPrezzo = 0;
+  const voci = righe.map((r) => {
+    const p = prezzoTesto(r, concordati);
+    if (p) conPrezzo += 1;
+    return "• " + r.nome + ": " + quantoTesto(r) + (p ? " — " + p : "");
+  });
   return ["Buongiorno, ordine per " + ristorante + ":", ""]
-    .concat(righe.map((r) => "• " + r.nome + ": " + quantoTesto(r)))
+    .concat(voci)
+    .concat(conPrezzo ? ["", "I prezzi indicati sono quelli del vostro preventivo."] : [])
     .concat(nota ? ["", nota] : [], ["", "Grazie."]).join("\n");
 }
 

@@ -132,7 +132,10 @@ export async function scheda(ctx, id, ridisegna) {
   const fornitore = fornitori.find((f) => f.id === o.fornitore_id);
   const righe = regole.righeDi(o);
   const adesso = Date.now();
-  const testo = regole.testoOrdine(ctx.ristorante.nome, righe, o.nota);
+  // I prezzi che il fornitore ha messo nei suoi preventivi: nel messaggio, così non si dimentica lo sconto.
+  let concordati = new Map();
+  try { concordati = regole.prezziConcordati(await ctx.dati.prezziDaPreventivi(), o.fornitore_id, o.inviato_il); } catch (e) { concordati = new Map(); }
+  const testo = regole.testoOrdine(ctx.ristorante.nome, righe, o.nota, concordati);
   const errore = h("p", { class: "errore", role: "alert" });
   const stato = h("p", { class: "nota", role: "status" });
   const prova = async (azione) => { errore.textContent = ""; try { await azione(); ridisegna(); } catch (e) { errore.textContent = e.message; } };
@@ -156,7 +159,8 @@ export async function scheda(ctx, id, ridisegna) {
       o.fattura_id ? h("li", { class: "voce" }, h("span", {}, "Fattura"), h("strong", {}, h("a", { href: "#/fatture/" + o.fattura_id }, "aprila"))) : null),
     ritardo ? h("p", { class: "errore" }, "La fattura di questo ordine non è arrivata nei tempi. Sollecita il fornitore, oppure carica la fattura da Fatture se ce l'hai già.") : null,
     h("h3", {}, "Cosa hai ordinato"),
-    h("ul", { class: "lista" }, righe.map((r) => h("li", { class: "riga tipo-articolo" }, h("strong", {}, r.nome), h("span", { class: "numero" }, regole.quantoTesto(r))))),
+    h("ul", { class: "lista" }, righe.map((r) => h("li", { class: "riga tipo-articolo" }, h("strong", {}, r.nome), h("span", { class: "numero" }, regole.quantoTesto(r)),
+      regole.prezzoTesto(r, concordati) ? h("span", { class: "nota" }, "prezzo da preventivo: " + regole.prezzoTesto(r, concordati)) : null))),
     o.nota && !regole.eDiPersona(o) ? h("p", { class: "nota" }, "Nota: " + o.nota) : null,
     confronto,
     o.stato === "aperto" && regole.eDiPersona(o) ? h("p", { class: "nota" }, "Merce già ritirata di persona: non c'è niente da inviare. Quando arriva la fattura, caricala da Fatture: la confronto con questa lista.") : null,
