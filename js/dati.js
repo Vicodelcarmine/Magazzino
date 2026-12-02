@@ -483,7 +483,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
 
     // ----- chiusure di cassa (come la posta: si leggono dal vivo, solo il titolare) -----
     async chiusure() {
-      try { return await archivioVero.leggi("chiusure_arrivate", qui, "nome_file.asc"); }
+      // In ordine di tempo, non di nome: il nome comincia col giorno («29-11…» verrebbe dopo «02-12…»).
+      try { return cassa.inOrdineDiTempo(await archivioVero.leggi("chiusure_arrivate", qui, "nome_file.asc")); }
       catch (e) { if (e.tipo === "rete") return []; throw e; }
     },
     async collegamentiCassa() { return (await tutta("collegamenti_piatto")).filter((c) => c.sistema === "cassa"); },

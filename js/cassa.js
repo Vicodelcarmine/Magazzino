@@ -28,6 +28,13 @@ export function quandoChiusura(nomeFile) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// Le chiusure dalla più vecchia alla più recente, guardando giorno e ora scritti nel nome
+// (in ordine alfabetico «29-11-2026» verrebbe dopo «02-12-2026»). Quelle col nome illeggibile restano in testa.
+export function inOrdineDiTempo(chiusure) {
+  return (chiusure || []).slice().sort((x, y) =>
+    String(quandoChiusura(x.nome_file) || "").localeCompare(String(quandoChiusura(y.nome_file) || "")));
+}
+
 // valori: le righe del foglio (ogni riga un elenco di celle). Le intestazioni stanno alla riga 6, le voci dalla 7;
 // la colonna A è il codice, la B la descrizione; quantità e importo si trovano dal nome della colonna.
 // Restituisce [{ codice, descrizione, quantita, importo }], una riga per codice.
