@@ -60,11 +60,11 @@ export function piatto(input) {
     prezzo = parseNumero(input.prezzo_listino);
     if (prezzo == null || prezzo < 0) return no("Il prezzo di listino non è un numero.");
   }
-  return {
-    ok: true,
-    // senza_merce: una voce che si vende ma non consuma magazzino (coperto, acqua alla spina).
-    dati: { nome: nome, categoria: pulisci(input.categoria), prezzo_listino: prezzo, senza_merce: input.senza_merce === true },
-  };
+  // senza_merce: una voce che si vende ma non consuma magazzino (coperto, acqua alla spina).
+  const dati = { nome: nome, categoria: pulisci(input.categoria), prezzo_listino: prezzo, senza_merce: input.senza_merce === true };
+  // speciale lo decide il menu: si scrive solo quando arriva da lì, così salvare la scheda non lo azzera.
+  if (input.speciale != null) dati.speciale = input.speciale === true;
+  return { ok: true, dati: dati };
 }
 
 // Una preparazione è un articolo fatto in cucina, con una ricetta sua.

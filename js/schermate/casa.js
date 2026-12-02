@@ -4,6 +4,7 @@ import { h } from "../dom.js";
 import * as motore from "../motore.js";
 import { inRitardo } from "../ordini.js";
 import { SFONDI, sfondoScelto, scegliSfondo } from "../sfondo.js";
+import { novitaMenu } from "./menu.js";
 
 const LAVORO = [
   ["magazzino", "📦", "Magazzino", "quanta merce c'è"],
@@ -37,6 +38,7 @@ function sceltaSfondo() {
 export async function pagina(ctx) {
   // Qualche numero sui riquadri, per sapere dove guardare prima. Se i conti non riescono, la Home si apre lo stesso.
   const segni = {};
+  let collegaMenu = false; // con novità dal menu, il riquadro «Menu» porta dritto alla pagina che le sistema
   try {
     const c = motore.prepara(await ctx.dati.perIConti(ctx.ristorante));
     const sottoZero = motore.cruscotto(c).filter((p) => p.attivo && p.giacenzaNegativa).length;
@@ -55,9 +57,12 @@ export async function pagina(ctx) {
       if (b && b.conteggi && Object.keys(b.conteggi).length) segni.inventario = ["da_completare", "in corso: " + Object.keys(b.conteggi).length + " contati"]; } catch (e) { /* niente segno */ }
     const senzaDistinta = Array.from(c.piatti.values()).filter((p) => p.stato === "da_completare" && !p.senza_merce).length;
     if (senzaDistinta) segni.piatti = ["da_completare", senzaDistinta + " senza distinta"];
+    // Le novità del menu digitale passano davanti: prima si portano qui i piatti, poi si fanno le distinte.
+    const dalMenu = await novitaMenu(ctx);
+    if (dalMenu) { segni.piatti = ["da_completare", dalMenu + " novità dal menu"]; collegaMenu = true; }
   } catch (e) { /* i riquadri restano senza numeri */ }
 
-  const riquadro = (v) => h("a", { class: "reparto-icona pagina-" + v[0] + (segni[v[0]] && segni[v[0]][0] === "rifiutato" && v[0] === "ordini" ? " allarme" : ""), href: "#/" + v[0] },
+  const riquadro = (v) => h("a", { class: "reparto-icona pagina-" + v[0] + (segni[v[0]] && segni[v[0]][0] === "rifiutato" && v[0] === "ordini" ? " allarme" : ""), href: "#/" + (v[0] === "piatti" && collegaMenu ? "allinea-menu" : v[0]) },
     h("span", { class: "icona" }, v[1]), h("strong", {}, v[2]), h("span", { class: "nota" }, v[3]),
     segni[v[0]] ? h("span", { class: "bollo " + segni[v[0]][0] }, segni[v[0]][1]) : null);
   return h("section", { class: "casa" },

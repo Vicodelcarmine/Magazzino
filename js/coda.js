@@ -18,7 +18,7 @@ const PREDEFINITI = {
   ordini: { stato: "aperto", attesa_entro: null, fattura_id: null, righe: "[]", nota: "" },
   articoli: { categoria: "", tipo: "ricetta", qta_confezione: 0, acquisto_sfuso: false, prodotto_in_cucina: false,
     consumo_stimato: null, giorni_copertura: null, lotto_abituale: null, attivo: true },
-  piatti: { categoria: "", prezzo_listino: null, stato: "da_completare", senza_merce: false },
+  piatti: { categoria: "", prezzo_listino: null, stato: "da_completare", senza_merce: false, speciale: false },
   collegamenti_piatto: {},
   righe_ricetta: { piatto_id: null, preparazione_id: null, valida_al: null },
   prezzi: { qta_confezione: 0, valido_fino: null, origine: "", annullato_il: null },
@@ -129,7 +129,7 @@ export function descrivi(op) {
     const nomi = { conteggio: "Conteggio", carico: "Arrivo di merce", correzione: "Merce buttata o corretta", annullamento: "Annullamento di un movimento" };
     return (nomi[r.tipo] || "Movimento") + (r.quantita != null ? " (" + Math.abs(r.quantita) + ")" : "");
   }
-  const cosa = { articoli: "articolo", piatti: "piatto", fornitori: "fornitore", righe_ricetta: "riga di ricetta", prezzi: "prezzo", collegamenti_piatto: "codice di cassa",
+  const cosa = { articoli: "articolo", piatti: "piatto", fornitori: "fornitore", righe_ricetta: "riga di ricetta", prezzi: "prezzo", collegamenti_piatto: "collegamento di un piatto",
     abbinamenti_fornitore: "codice di un fornitore", fatture: "fattura", ordini: "ordine" }[op.tabella] || op.tabella;
   return (op.tipo === "inserisci" ? "Nuovo " : "Modifica a ") + cosa + (r.nome ? " «" + r.nome + "»" : "");
 }

@@ -20,6 +20,7 @@ export async function elenco(ctx) {
   return h("section", { class: "tipo-piatto" },
     h("div", { class: "testata" },
       h("h2", {}, "Piatti in vendita"),
+      ctx.titolare ? h("a", { class: "pulsante", href: "#/allinea-menu" }, "🔗 Allinea col menu") : null,
       ctx.titolare ? h("a", { class: "pulsante primario", href: "#/piatti/nuovo" }, "＋ Nuovo") : null),
     h("p", { class: "nota" }, "Ciò che vendi. Quello che compri sta in Articoli."),
     reparti({ voci: piatti, riga: riga, memoria: "piatti", unita: ["piatto", "piatti"],

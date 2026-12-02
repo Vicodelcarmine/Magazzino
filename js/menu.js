@@ -1,0 +1,210 @@
+// Il menu digitale del ristorante, visto dal magazzino. SOLA LETTURA: qui non si scrive mai nel menu.
+//
+// Il menu è un sito pubblico: i piatti di partenza stanno in assets/js/menu-data.js, le modifiche fatte
+// dal titolare col telefono (prezzi, nomi, piatti aggiunti o tolti, specialità, congelati) stanno
+// nell'archivio online del menu, che il sito stesso legge con una chiave pubblica. Da qui si rifà lo
+// stesso conto che fa il sito e si ottiene l'elenco dei piatti com'è adesso.
+//
+// Ogni piatto del menu ha una «chiave» che non deve cambiare: per i piatti di partenza è il loro codice
+// (p001…); per quelli aggiunti dal telefono è il codice che il menu gli dà alla nascita e, finché il
+// menu non lo fa, categoria + nome (che però cambia se il piatto viene rinominato: vedi «altre»).
+import { parseNumero } from "./numeri.js";
+
+// Le categorie del menu che sono bevande: servirà alla cassa (gli sconti valgono solo sui piatti).
+export const BEVANDE = ["birre", "cocktail", "bevande", "vini"];
+
+export function indirizzoPulito(testo) {
+  let t = String(testo || "").trim();
+  if (!t) return "";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) { if (!/^https?:\/\//i.test(t)) return ""; } else t = "https://" + t;
+  let u;
+  try { u = new URL(t); } catch (e) { return ""; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+  let percorso = u.pathname.replace(/[^/]*\.html?$/i, "");
+  if (!percorso.endsWith("/")) percorso += "/";
+  return u.origin + percorso;
+}
+
+// Il file menu-data.js è «const MENU_DATA = { … };»: si prende ciò che sta fra le graffe.
+export function datiDaFile(testo) {
+  const t = String(testo || "");
+  const da = t.indexOf("{", Math.max(0, t.indexOf("MENU_DATA")));
+  const a = t.lastIndexOf("}");
+  if (da < 0 || a <= da) throw new Error("A questo indirizzo non trovo i piatti del menu.");
+  let dati;
+  try { dati = JSON.parse(t.slice(da, a + 1)); } catch (e) { throw new Error("I piatti del menu non si leggono."); }
+  if (!dati || !Array.isArray(dati.categorie)) throw new Error("A questo indirizzo non trovo le categorie del menu.");
+  return dati;
+}
+
+// Dove il menu tiene le sue modifiche: lo dice il suo stesso file store.js (indirizzo e chiave PUBBLICA).
+export function archivioDaFile(testo) {
+  const t = String(testo || "");
+  const url = /SUPABASE_URL\s*=\s*"(https:\/\/[^"]+)"/.exec(t);
+  const chiave = /SUPABASE_KEY\s*=\s*"(sb_publishable_[^"]+)"/.exec(t);
+  if (!url || !chiave) return null;
+  return { url: url[1].replace(/\/+$/, ""), chiave: chiave[1] };
+}
+
+const senzaStella = (nome) => String(nome || "").replace(/⭐/g, "").replace(/\s+/g, " ").trim();
+const nomeIt = (n) => (n && typeof n === "object" ? n.it || "" : String(n || ""));
+
+// L'elenco dei piatti com'è adesso nel menu: di partenza, meno i tolti, più gli aggiunti, con le modifiche.
+// Ci sono anche i congelati (nascosti ai clienti): per il magazzino esistono lo stesso.
+export function piattiDelMenu(dati, modifiche) {
+  const edits = (modifiche && modifiche.edits) || {};
+  const tolti = new Set((modifiche && modifiche.removed) || []);
+  const aggiunti = (modifiche && modifiche.added) || {};
+  const out = [];
+  (dati.categorie || []).forEach((cat) => {
+    const categoria = nomeIt(cat.nome) || cat.slug;
+    let base = [];
+    if (Array.isArray(cat.piatti)) base = cat.piatti;
+    else if (Array.isArray(cat.sezioni)) cat.sezioni.forEach((s) => { base = base.concat(s.piatti || []); });
+    base.forEach((p) => {
+      const vecchia = cat.slug + "::" + p.nome;
+      if (tolti.has(vecchia)) return;
+      const ov = edits[vecchia] || {};
+      out.push({
+        chiave: p.id ? String(p.id) : vecchia, altre: p.id ? [vecchia] : [],
+        slug: cat.slug, categoria: categoria, aggiunto: false,
+        nome: senzaStella(ov.nome || p.nome),
+        prezzo: parseNumero(ov.prezzo != null && ov.prezzo !== "" ? ov.prezzo : p.prezzo),
+        speciale: !!("speciale" in ov ? ov.speciale : p.speciale),
+        congelato: !!("congelato" in ov ? ov.congelato : p.congelato),
+      });
+    });
+    (aggiunti[cat.slug] || []).forEach((a) => {
+      if (!a || !senzaStella(a.nome)) return;
+      const vecchia = "+" + cat.slug + "::" + a.nome;
+      out.push({
+        chiave: a.id ? String(a.id) : vecchia, altre: a.id ? [vecchia] : [],
+        slug: cat.slug, categoria: categoria, aggiunto: true,
+        nome: senzaStella(a.nome), prezzo: parseNumero(a.prezzo),
+        speciale: !!a.speciale, congelato: !!a.congelato,
+      });
+    });
+  });
+  return out;
+}
+
+// Legge il menu dal suo indirizzo pubblico. Se le modifiche non si riescono a leggere NON si va avanti
+// coi soli piatti di partenza: l'elenco sarebbe sbagliato (piatti tolti che ricompaiono, prezzi vecchi).
+export async function leggiMenu(indirizzo, prendi) {
+  const base = indirizzoPulito(indirizzo);
+  if (!base) throw new Error("L'indirizzo del menu non è valido.");
+  const chiedi = prendi || ((u, o) => fetch(u, o));
+  const testo = async (u) => {
+    let r;
+    try { r = await chiedi(u, { cache: "no-store" }); } catch (e) { throw new Error("Il menu non risponde (manca la rete?)."); }
+    if (!r.ok) throw new Error("A questo indirizzo non trovo il menu (" + r.status + ").");
+    return r.text();
+  };
+  const [filePiatti, fileArchivio] = await Promise.all([testo(base + "assets/js/menu-data.js"), testo(base + "assets/js/store.js")]);
+  const dati = datiDaFile(filePiatti);
+  const arch = archivioDaFile(fileArchivio);
+  let modifiche = null;
+  if (arch) {
+    let r;
+    try { r = await chiedi(arch.url + "/rest/v1/menu_content?key=eq.overrides&select=data", { headers: { apikey: arch.chiave }, cache: "no-store" }); }
+    catch (e) { throw new Error("Le modifiche del menu non si leggono (manca la rete?)."); }
+    if (!r.ok) throw new Error("Le modifiche del menu non si leggono (" + r.status + ").");
+    const righe = await r.json();
+    modifiche = (righe[0] && righe[0].data) || null;
+  }
+  return piattiDelMenu(dati, modifiche);
+}
+
+// ----- confronto fra i nomi -----
+const VUOTE = new Set(["pizza", "di", "del", "della", "dello", "dei", "degli", "delle", "al", "alla", "alle", "allo", "ai", "agli",
+  "con", "e", "ed", "la", "il", "le", "lo", "i", "gli", "in", "a", "da", "o"]);
+
+export function semplice(nome) {
+  return senzaStella(nome).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+// Le parole che contano, senza l'ultima vocale (margherita/margherite, fungo/funghi restano vicine).
+function parole(nome) {
+  const tutte = semplice(nome).split(" ").filter(Boolean);
+  const buone = tutte.filter((p) => !VUOTE.has(p));
+  return (buone.length ? buone : tutte).map((p) => (p.length > 3 ? p.replace(/h?[aeiou]$/, "") : p));
+}
+// Da 0 (niente in comune) a 1 (stesse parole).
+export function somiglianza(a, b) {
+  const A = new Set(parole(a)), B = new Set(parole(b));
+  if (!A.size || !B.size) return 0;
+  let comuni = 0;
+  A.forEach((p) => { if (B.has(p)) comuni += 1; });
+  if (!comuni) return 0;
+  const unione = A.size + B.size - comuni;
+  const dentro = comuni === Math.min(A.size, B.size) ? (Math.min(A.size, B.size) >= 2 ? 0.85 : 0.6) : 0;
+  return Math.max(comuni / unione, dentro);
+}
+
+export const SOGLIA = 0.5;
+
+// In che cosa il piatto del magazzino è diverso da com'è nel menu (comanda il menu).
+export function differenze(piatto, voce) {
+  const d = {};
+  if (voce.nome && voce.nome !== String(piatto.nome || "").trim()) d.nome = voce.nome;
+  const qui = piatto.prezzo_listino == null ? null : Number(piatto.prezzo_listino);
+  if (voce.prezzo != null && (qui == null || Math.abs(qui - voce.prezzo) > 0.004)) d.prezzo_listino = voce.prezzo;
+  if (!!piatto.speciale !== !!voce.speciale) d.speciale = !!voce.speciale;
+  return d;
+}
+
+// Mette a confronto il menu coi piatti del magazzino. Non scrive niente: dice cosa c'è da fare.
+//  collegati:   già legati (con le eventuali differenze, e la chiave da aggiornare se il menu gliene ha data una nuova)
+//  sicuri:      stesso nome, un solo piatto possibile → si possono legare senza pensarci
+//  dubbi:       nomi simili → decide il titolare fra i candidati
+//  nuovi:       nel menu ma non nel magazzino
+//  spariti:     legati a un piatto che nel menu non c'è più
+export function confronta(voci, piatti, collegamenti) {
+  const perId = new Map(piatti.map((p) => [p.id, p]));
+  const legami = collegamenti.filter((c) => c.sistema === "menu" && perId.has(c.piatto_id));
+  const perChiave = new Map(legami.map((c) => [c.chiave, c]));
+  const esito = { collegati: [], sicuri: [], dubbi: [], nuovi: [], spariti: [] };
+  const usate = new Set(), daLegare = [];
+  voci.forEach((v) => {
+    let legame = perChiave.get(v.chiave), vecchia = false;
+    if (!legame) { legame = (v.altre || []).map((k) => perChiave.get(k)).find(Boolean); vecchia = !!legame; }
+    if (!legame) { daLegare.push(v); return; }
+    usate.add(legame.chiave);
+    const piatto = perId.get(legame.piatto_id);
+    esito.collegati.push({ voce: v, piatto: piatto, collegamento: legame, chiaveVecchia: vecchia, differenze: differenze(piatto, v) });
+  });
+  const legati = new Set(legami.map((c) => c.piatto_id));
+  const liberi = piatti.filter((p) => p.stato !== "archiviato" && !legati.has(p.id));
+  const perNome = new Map();
+  liberi.forEach((p) => { const k = semplice(p.nome); perNome.set(k, (perNome.get(k) || []).concat(p)); });
+  const quanteVoci = new Map();
+  daLegare.forEach((v) => { const k = semplice(v.nome); quanteVoci.set(k, (quanteVoci.get(k) || 0) + 1); });
+  daLegare.forEach((v) => {
+    const k = semplice(v.nome);
+    const uguali = perNome.get(k) || [];
+    if (uguali.length === 1 && quanteVoci.get(k) === 1) { esito.sicuri.push({ voce: v, piatto: uguali[0] }); return; }
+    const candidati = liberi.map((p) => ({ piatto: p, quanto: somiglianza(v.nome, p.nome) }))
+      .filter((c) => c.quanto >= SOGLIA).sort((x, y) => y.quanto - x.quanto || String(x.piatto.nome).localeCompare(String(y.piatto.nome), "it")).slice(0, 3);
+    if (candidati.length) esito.dubbi.push({ voce: v, candidati: candidati.map((c) => c.piatto) });
+    else esito.nuovi.push({ voce: v });
+  });
+  legami.forEach((c) => {
+    const p = perId.get(c.piatto_id);
+    if (!usate.has(c.chiave) && p.stato !== "archiviato") esito.spariti.push({ piatto: p, collegamento: c });
+  });
+  return esito;
+}
+
+// La categoria del magazzino per un piatto nuovo che arriva dal menu: quella che c'è già e somiglia,
+// altrimenti il nome breve della categoria del menu («pizze» → «Pizze»).
+export function categoriaPer(voce, esistenti) {
+  const radice = semplice(voce.slug).slice(0, 4);
+  const trovata = (esistenti || []).find((c) => radice && semplice(c).split(" ").some((p) => p.startsWith(radice)));
+  if (trovata) return trovata;
+  const s = String(voce.slug || voce.categoria || "").replace(/-/g, " ").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Menu";
+}
+
+// Quante cose aspettano il titolare (per il segno sulla Home).
+export function daFare(c) {
+  return c.nuovi.length + c.dubbi.length + c.sicuri.length;
+}

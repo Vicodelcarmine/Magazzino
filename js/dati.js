@@ -487,6 +487,37 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
       try { return cassa.inOrdineDiTempo(await archivioVero.leggi("chiusure_arrivate", qui, "nome_file.asc")); }
       catch (e) { if (e.tipo === "rete") return []; throw e; }
     },
+    // ----- menu digitale: il magazzino lo legge soltanto (vedi menu.js); qui si scrive solo nel magazzino -----
+    async collegamentiMenu() { return (await tutta("collegamenti_piatto")).filter((c) => c.sistema === "menu"); },
+    // Questo piatto del menu è questo piatto del magazzino.
+    async collegaMenu(chiave, piattoId) {
+      const r = await archivio.inserisci("collegamenti_piatto", Object.assign({ id: nuovoId(), piatto_id: piattoId,
+        sistema: "menu", chiave: String(chiave) }, qui));
+      return r[0];
+    },
+    // Un piatto nato nel menu: nasce anche qui, già con nome, categoria, prezzo e specialità, e resta
+    // «da completare» finché non ha la distinta base.
+    async creaPiattoDaMenu(voce, categoria) {
+      const dati = controlla(convalida.piatto({ nome: voce.nome, categoria: categoria,
+        prezzo_listino: voce.prezzo == null ? "" : voce.prezzo, speciale: voce.speciale === true }));
+      const piatto = await creaConCodice("piatti", "piatto", dati);
+      await api.collegaMenu(voce.chiave, piatto.id);
+      return piatto;
+    },
+    // Nome, prezzo e specialità li decide il menu: qui si riportano. cambi = solo ciò che è diverso.
+    aggiornaDaMenu(piattoId, cambi) {
+      const buoni = {};
+      ["nome", "prezzo_listino", "speciale"].forEach((c) => { if (c in cambi) buoni[c] = cambi[c]; });
+      return modifica("piatti", piattoId, buoni);
+    },
+    // Il menu ha dato al piatto il suo codice fisso: il legame passa dalla chiave vecchia (il nome) a quella.
+    richiavaMenu(collegamentoId, chiave) { return modifica("collegamenti_piatto", collegamentoId, { chiave: String(chiave) }); },
+    // L'indirizzo pubblico del menu di questo ristorante (vuoto = nessun menu collegato).
+    async salvaIndirizzoMenu(indirizzo) {
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { menu_indirizzo: indirizzo });
+      if (!r.length) throw new ErroreDato("L'indirizzo non è stato salvato: forse non hai il permesso.");
+      return r[0];
+    },
     async collegamentiCassa() { return (await tutta("collegamenti_piatto")).filter((c) => c.sistema === "cassa"); },
     // Scrive nel registro le vendite che mancano di un gruppo di chiusure, in una volta sola: il registro si legge
     // una volta, le vendite partono insieme. Le voci senza piatto restano in attesa.
