@@ -221,6 +221,15 @@ function compraMerce(ctx, c, ridisegna) {
   scegli();
 }
 
+// Ciò che è già stato ordinato (o preso di persona) e aspetta la fattura non sta nella Spesa: qui lo si dice.
+function notaGiaOrdinati(c) {
+  const n = motore.cruscotto(c).filter((p) => p.attivo && p.inArrivo > 0).length;
+  if (!n) return null;
+  return h("p", { class: "nota avviso" }, "📦 " + (n === 1 ? "1 articolo è già ordinato" : n + " articoli sono già ordinati")
+    + " e in attesa di fattura: qui non compaiono (o compare solo quello che manca ancora).  ",
+    h("a", { href: "#/ordini" }, "Vedi gli ordini"));
+}
+
 export async function spesa(ctx, ridisegna) {
   const c = await conti(ctx);
   const sp = motore.spesa(c);
@@ -257,6 +266,7 @@ export async function spesa(ctx, ridisegna) {
       h("a", { class: "pulsante filtro", href: "#/spesa/unica" }, "Lista unica (vado io)")),
     tastoComprato(ctx, c, ridisegna),
     aggiornamento(c),
+    notaGiaOrdinati(c),
     h("p", { class: "nota" }, "Quanto serve per i prossimi " + c.opz.giorniCopertura + " giorni, in base alle vendite degli ultimi "
       + c.opz.giorniStorico + ", alle ricette e allo sfrido, tolto quello che c'è in magazzino."),
     h("div", { class: "riquadri" },
@@ -291,8 +301,9 @@ export async function spesa(ctx, ridisegna) {
         h("span", { class: "nota" }, [
           r.costo == null ? "senza prezzo" : euro(r.costo),
           "in magazzino " + qta(Math.max(0, r.giacenza)) + " " + r.udm,
+          r.inArrivo > 0 ? "già ordinati " + qta(r.inArrivo) + " " + r.udm : null,
           "servono " + qta(r.fabbisogno) + " " + r.udm,
-        ].join(" · ")),
+        ].filter(Boolean).join(" · ")),
         r.avviso ? h("span", { class: "nota avviso" }, r.avviso) : null),
         h("span", { class: "dose sotto-riga" },
           h("button", { type: "button", class: "leggero", onclick: () => spostaRighe([r], r.fornitoreSpesa) }, "⇄ Sposta"),
@@ -393,6 +404,7 @@ export async function spesaUnica(ctx, ridisegna) {
       h("a", { class: "pulsante filtro", href: "#/spesa" }, "Per fornitore (ordino)"),
       h("a", { class: "pulsante filtro attivo", href: "#/spesa/unica" }, "Lista unica (vado io)")),
     tastoComprato(ctx, c, ridisegna),
+    notaGiaOrdinati(c),
     h("p", { class: "nota" }, "Tutto quello che serve, di qualunque fornitore, diviso per reparto. Spunta ciò che metti nel carrello: le spunte restano anche se chiudi l'app."),
     h("div", { class: "riquadri" },
       riquadro(String(sp.righe.length), "articoli da comprare"),

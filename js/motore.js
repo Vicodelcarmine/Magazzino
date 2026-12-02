@@ -58,6 +58,18 @@ export function prepara(dati) {
   const articoli = new Map((dati.articoli || []).map((a) => [a.id, a]));
   const piatti = new Map((dati.piatti || []).map((p) => [p.id, p]));
   const fornitori = new Map((dati.fornitori || []).map((f) => [f.id, f]));
+  // Merce già ordinata (o già presa di persona) che aspetta la fattura: non è ancora in magazzino, ma non va ricomprata.
+  // Vale finché l'ordine è aperto: caricata la fattura l'ordine si chiude e la merce è un carico vero.
+  const inArrivo = new Map();
+  (dati.ordini || []).forEach((o) => {
+    if (o.stato !== "aperto") return;
+    let righeOrdine = [];
+    try { righeOrdine = JSON.parse(o.righe || "[]"); } catch (e) { righeOrdine = []; }
+    (Array.isArray(righeOrdine) ? righeOrdine : []).forEach((r) => {
+      const q = Number(r.quantita);
+      if (r.articolo_id && q > 0) inArrivo.set(r.articolo_id, (inArrivo.get(r.articolo_id) || 0) + q);
+    });
+  });
 
   // ----- ricette per data -----
   const perPadrone = new Map();
@@ -136,6 +148,7 @@ export function prepara(dati) {
 
   return {
     adesso: adesso, opz: opz, articoli: articoli, piatti: piatti, fornitori: fornitori,
+    inArrivo: inArrivo,
     prezzi: dati.prezzi || [], ricetta: ricetta, venditePiatto: venditePiatto, acquisti: acquisti,
     primaVendita: primaVendita, ultimaVendita: ultimaVendita,
     mov: (id) => mov.get(id) || vuota,
@@ -292,12 +305,13 @@ export function profilo(c, articoloId) {
   }
   const fabbisogno = consumoMedio * copertura;
   const disponibile = Math.max(0, g.valore); // una giacenza negativa non può «mancare due volte»
+  const arrivo = (c.inArrivo && c.inArrivo.get(a.id)) || 0; // già ordinato, in attesa di fattura
   return {
     id: a.id, nome: a.nome, categoria: a.categoria || "Senza categoria", udm: a.udm, tipo: tempo ? "tempo" : "ricetta",
     attivo: a.attivo !== false, coef: sfr.coef, fonteSfrido: sfr.fonte, limiteSfrido: sfr.limite, periodiScartati: sfr.scartati,
     giacenza: g.valore, giacenzaNegativa: g.valore < -EPS, contatoIl: g.contatoIl,
     consumoMedio: consumoMedio, fonteConsumo: fonte, giorniBase: giorniBase, giorniCopertura: copertura,
-    fabbisogno: fabbisogno, daComprare: Math.max(0, fabbisogno - disponibile),
+    fabbisogno: fabbisogno, inArrivo: arrivo, daComprare: Math.max(0, fabbisogno - disponibile - arrivo),
     autonomia: consumoMedio > EPS ? disponibile / consumoMedio : null,
     prezzo: pr, acquistoSfuso: !!a.acquisto_sfuso, fornitoreFisso: (fornitoreFisso(c, a) || { nome: "" }).nome,
     qtaConfezione: pr && pr.qtaConfezione > 0 ? pr.qtaConfezione : (Number(a.qta_confezione) || 0),

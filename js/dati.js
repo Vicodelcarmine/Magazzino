@@ -619,10 +619,10 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
 
     // Tutto ciò che serve al motore dei conti, in una volta.
     async perIConti(impostazioni) {
-      const [articoli, piatti, righe, movimenti, prezzi, fornitori] = await Promise.all(
-        ["articoli", "piatti", "righe_ricetta", "movimenti", "prezzi", "fornitori"].map(tutta));
+      const [articoli, piatti, righe, movimenti, prezzi, fornitori, ordini] = await Promise.all(
+        ["articoli", "piatti", "righe_ricetta", "movimenti", "prezzi", "fornitori", "ordini"].map(tutta));
       return { articoli: articoli, piatti: piatti, righe: righe, movimenti: movimenti, prezzi: prezzi,
-        fornitori: fornitori, impostazioni: impostazioni || {}, adesso: Date.now() };
+        fornitori: fornitori, ordini: ordini, impostazioni: impostazioni || {}, adesso: Date.now() };
     },
 
     async caricaEsempio() {
