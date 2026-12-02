@@ -366,7 +366,13 @@ function parseCorpo(body, iva) {
   const val = validaCf(pvU, pezzi, pvCollo, colli, importo);
   if (!val.ok) {
     const prezzoComeKg = sembraPrezzoComeKg(vol, pvU, pezzi, importo, split.desc);
-    if (!prezzoComeKg && vol && approx(pvU * vol, importo, TOL)) {
+    /* Riga senza la colonna VOL («LA 2,990 6 17,94 1 17,94»: 6 latte a 2,99 = un collo da 17,94). Letta come peso
+       darebbe 2,99 kg a 6 €/kg, e i conti tornerebbero lo stesso. Se i cinque numeri tornano come prezzo, pezzi interi,
+       prezzo del collo, colli interi e importo, e la riga non è venduta a KG, è merce a pezzi. */
+    const intero = (n) => n >= 1 && Math.abs(n - Math.round(n)) <= 0.001;
+    const senzaVol = p5 && !p6 ? validaCf(p5.nums[0], p5.nums[1], p5.nums[2], p5.nums[3], p5.nums[4]) : null;
+    const aPezzi = !!senzaVol && senzaVol.ok && split.uom !== "KG" && intero(p5.nums[1]) && p5.nums[1] > 1 && intero(p5.nums[3]) && !intero(pezzi);
+    if (!aPezzi && !prezzoComeKg && vol && approx(pvU * vol, importo, TOL)) {
       return rigaOk(
         { cod: split.cod, desc: split.desc, uom: "KG" },
         { prezzo: pvU, qta: vol, importo: importo, colli: colli, pezzi: pezzi, layout: "delivery_cf_peso", pesoVariabile: true }

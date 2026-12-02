@@ -36,7 +36,18 @@ export function proponi(riga, articolo, abbinamento) {
   // Merce a peso contata a pezzi (un branzino): ogni volta i pezzi sono diversi, non c'è niente da ricordare.
   if (riga.pesoVariabile) return { quantita: null, fonte: "" };
   if (abbinamento && abbinamento.articolo_id === articolo.id && Number(abbinamento.contenuto) > 0) {
-    return { quantita: arrotonda(riga.qtaFattura * Number(abbinamento.contenuto), 4), fonte: "ricordata" };
+    const ricordata = arrotonda(riga.qtaFattura * Number(abbinamento.contenuto), 4);
+    // Metro conta a pezzi quando il collo è uno e a colli quando sono di più: il contenuto ricordato può riferirsi
+    // all'altra unità (2 colli da 6 latte × 2,5 kg «per latta» = 5 kg invece di 30). Se la quantità letta dalla
+    // descrizione differisce da quella ricordata proprio per i pezzi del collo, vale quella letta, e va guardata.
+    const letta = riga.udmLetta === articolo.udm && riga.qtaLetta > 0 ? arrotonda(riga.qtaLetta, 4) : null;
+    const pezzi = Number(riga.pezzi) || 0;
+    if (letta != null && pezzi > 1 && ricordata > 0) {
+      const rapporto = letta / ricordata;
+      const circa = (x, y) => Math.abs(x - y) <= 0.01 * y;
+      if (circa(rapporto, pezzi) || circa(rapporto, 1 / pezzi)) return { quantita: letta, fonte: "proposta" };
+    }
+    return { quantita: ricordata, fonte: "ricordata" };
   }
   if (riga.udmLetta === articolo.udm && riga.qtaLetta > 0) return { quantita: arrotonda(riga.qtaLetta, 4), fonte: "proposta" };
   return { quantita: null, fonte: "" };
@@ -55,7 +66,7 @@ export function prepara(lettura, abbinamenti, articoli, fornitoreId) {
       qtaFattura: leggibile ? r.qtaFattura : null, udmFattura: r.udmFattura || "",
       importo: leggibile ? (r.importoNetto != null ? r.importoNetto : r.importo) : null,
       lordo: leggibile ? r.importo : null, sconto: leggibile ? (r.scontoFattura || 0) : 0,
-      pesoVariabile: !!r.pesoVariabile, udmLetta: r.udm || "", qtaLetta: r.qta,
+      pesoVariabile: !!r.pesoVariabile, udmLetta: r.udm || "", qtaLetta: r.qta, pezzi: r.pezzi > 1 ? Math.round(r.pezzi) : null,
       articolo_id: null, quantita: null, fonte: "", azione: "decidi", saltaSempre: false,
     };
     if (!leggibile) return riga;
