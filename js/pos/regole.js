@@ -1,0 +1,189 @@
+// Le regole della cassa nuova (POS). Solo logica: niente rete, niente pagina. Vedi PROGETTO-CASSA.md.
+//
+// Tutto ciò che succede in cassa è una riga del registro (cassa_eventi), che non si modifica e non si
+// cancella. Lo stato dei tavoli e dei conti NON è scritto da nessuna parte: si ricava dal registro.
+import { pulisci } from "../numeri.js";
+
+// ----- permessi: ciò che il titolare accende e spegne, persona per persona -----
+// [chiave, cosa permette, acceso di serie per un cameriere]
+export const PERMESSI = [
+  ["comande", "Prendere comande e mandare il preconto", true],
+  ["abbina", "Abbinare prenotazione o buono al tavolo", true],
+  ["sposta", "Spostare o unire tavoli", true],
+  ["togli_prima", "Togliere una riga prima che parta la comanda", true],
+  ["togli_dopo", "Togliere una riga già partita in cucina", false],
+  ["incassa", "Incassare e fare lo scontrino", false],
+  ["sconti", "Sconti a mano, omaggi a mano, cambio prezzo", false],
+  ["congela", "Congelare un piatto", false],
+  ["riprendi", "Riprendere uno scontrino per aggiungere", false],
+  ["chiusura", "Aprire la cassa e fare la chiusura di giornata", false],
+];
+export const PERMESSI_DI_SERIE = PERMESSI.filter((p) => p[2]).map((p) => p[0]);
+const CHIAVI = new Set(PERMESSI.map((p) => p[0]));
+// Restano sempre e solo al codice del titolare (non sono nell'elenco: non si accendono a nessuno).
+export const SOLO_TITOLARE = ["annulla_incassato", "totale_piu_basso", "reso", "registro", "personale"];
+
+const vero = (x) => x === true || x === 1;
+
+export function permessiDi(persona) {
+  let v = persona && persona.permessi;
+  if (typeof v === "string") { try { v = JSON.parse(v || "[]"); } catch (e) { v = []; } }
+  return Array.isArray(v) ? v.filter((k) => CHIAVI.has(k)) : [];
+}
+export function scriviPermessi(lista) {
+  return JSON.stringify(PERMESSI.map((p) => p[0]).filter((k) => (lista || []).indexOf(k) >= 0));
+}
+// Il codice del titolare può tutto; gli altri solo ciò che hanno acceso. Una persona spenta, niente.
+export function puo(persona, permesso) {
+  if (!persona || persona.attivo === false || persona.attivo === 0) return false;
+  if (vero(persona.titolare)) return true;
+  return permessiDi(persona).indexOf(permesso) >= 0;
+}
+
+// ----- il codice -----
+export function codiceValido(codice) { return /^\d{4}$/.test(String(codice || "")); }
+
+function esa(buffer) { return Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, "0")).join(""); }
+// L'impronta del codice. Nell'archivio va questa, mai il codice. Si calcola sul dispositivo perché la cassa
+// deve riconoscere le persone anche senza rete. Il «sale» è il ristorante: lo stesso codice in due locali
+// dà due impronte diverse; nello stesso locale dà la stessa, ed è così che l'archivio rifiuta i doppioni.
+// Sia chiaro a cosa serve: con sole quattro cifre non ferma chi sa programmare. Dice CHI ha fatto una cosa,
+// fra colleghi; la protezione vera è il registro che non si cancella.
+export async function improntaCodice(ristoranteId, codice, cripto) {
+  const c = cripto || (typeof crypto !== "undefined" ? crypto.subtle : null);
+  if (!c) throw new Error("Questo dispositivo non può controllare i codici (serve una connessione sicura).");
+  const te = new TextEncoder();
+  const chiave = await c.importKey("raw", te.encode(String(codice)), "PBKDF2", false, ["deriveBits"]);
+  const bit = await c.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode("cassa:" + ristoranteId), iterations: 20000 }, chiave, 256);
+  return esa(bit);
+}
+// Chi è la persona con questa impronta (fra quelle attive). null = codice sbagliato.
+export function personaDaImpronta(personale, impronta) {
+  return (personale || []).find((p) => p.impronta === impronta && p.attivo !== false && p.attivo !== 0) || null;
+}
+
+// ----- controlli prima di scrivere -----
+function no(errore) { return { ok: false, errore: errore }; }
+
+export function tavolo(input, esistenti) {
+  const nome = pulisci(input.nome);
+  if (!nome) return no("Scrivi il nome o il numero del tavolo.");
+  if (nome.length > 20) return no("Il nome del tavolo è troppo lungo (al più 20 lettere).");
+  const k = nome.toLocaleLowerCase("it");
+  if ((esistenti || []).some((t) => t.id !== input.id && String(t.nome || "").toLocaleLowerCase("it") === k)) return no("C'è già un tavolo «" + nome + "».");
+  let posti = null;
+  if (input.posti != null && String(input.posti).trim() !== "") {
+    posti = Number(String(input.posti).trim());
+    if (!Number.isInteger(posti) || posti < 0 || posti > 99) return no("I posti sono un numero intero.");
+  }
+  let ordine = Number(input.ordine);
+  if (!Number.isFinite(ordine)) ordine = /^\d+$/.test(nome) ? Number(nome) : 0;
+  return { ok: true, dati: { nome: nome, zona: pulisci(input.zona) || "Sala", posti: posti, ordine: Math.round(ordine), attivo: input.attivo !== false } };
+}
+
+// «Da 1 a 30»: i nomi dei tavoli da creare, saltando quelli che ci sono già.
+export function serieTavoli(da, a, esistenti) {
+  const x = Number(da), y = Number(a);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < x) return { ok: false, errore: "Scrivi due numeri: dal tavolo… al tavolo…" };
+  if (y - x > 199) return { ok: false, errore: "Sono troppi tavoli in una volta (al più 200)." };
+  const gia = new Set((esistenti || []).map((t) => String(t.nome || "").toLocaleLowerCase("it")));
+  const nomi = [];
+  for (let n = x; n <= y; n += 1) if (!gia.has(String(n))) nomi.push(String(n));
+  return { ok: true, nomi: nomi, saltati: y - x + 1 - nomi.length };
+}
+
+// codice: obbligatorio per una persona nuova; vuoto su una che c'è già = resta quello di prima.
+export function persona(input, esistenti) {
+  const nome = pulisci(input.nome);
+  if (!nome) return no("Scrivi il nome della persona.");
+  const k = nome.toLocaleLowerCase("it");
+  if ((esistenti || []).some((p) => p.id !== input.id && String(p.nome || "").toLocaleLowerCase("it") === k)) return no("C'è già «" + nome + "».");
+  const codice = String(input.codice == null ? "" : input.codice).trim();
+  if (!input.id && !codice) return no("Scrivi il codice di quattro cifre.");
+  if (codice && !codiceValido(codice)) return no("Il codice è di quattro cifre.");
+  const titolare = input.titolare === true;
+  return { ok: true, codice: codice,
+    dati: { nome: nome, titolare: titolare, permessi: scriviPermessi(titolare ? [] : input.permessi), attivo: input.attivo !== false } };
+}
+
+// ----- il registro: tipi di evento e stato che se ne ricava -----
+export const EVENTI = {
+  conto_aperto: "Tavolo aperto",
+  conto_coperti: "Coperti cambiati",
+  conto_spostato: "Conto spostato",
+  conto_annullato: "Conto annullato",
+};
+
+function datiDi(e) {
+  if (e && typeof e.dati === "object" && e.dati) return e.dati;
+  try { return JSON.parse((e && e.dati) || "{}") || {}; } catch (x) { return {}; }
+}
+const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
+// L'ordine dei fatti: quando sono avvenuti (non quando sono arrivati all'archivio: senza rete arrivano dopo).
+export function inOrdine(eventi) {
+  return (eventi || []).slice().sort((a, b) => tempo(a.avvenuto_il) - tempo(b.avvenuto_il)
+    || (Number(a.seq) || Infinity) - (Number(b.seq) || Infinity) || String(a.id).localeCompare(String(b.id)));
+}
+
+// I conti come sono adesso, ricavati dal registro. Un tipo di evento che questa versione non conosce
+// si salta: una cassa aggiornata e una vecchia possono lavorare sullo stesso registro.
+export function conti(eventi) {
+  const per = new Map();
+  inOrdine(eventi).forEach((e) => {
+    const d = datiDi(e);
+    if (e.tipo === "conto_aperto") {
+      if (!e.conto_id || per.has(e.conto_id)) return;
+      per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
+        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1 });
+      return;
+    }
+    const c = per.get(e.conto_id);
+    if (!c) return;
+    c.eventi += 1;
+    if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
+    if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
+    else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; }
+    else if (e.tipo === "conto_annullato") { c.stato = "annullato"; c.chiuso_il = e.avvenuto_il; c.motivo = d.motivo || ""; }
+  });
+  return per;
+}
+
+// La sala: per ogni tavolo acceso, i conti aperti che ha sopra (di norma uno; due se due dispositivi
+// senza rete hanno aperto lo stesso tavolo: si vedono tutti e due, niente sparisce).
+export function sala(tavoli, eventi) {
+  const aperti = Array.from(conti(eventi).values()).filter((c) => c.stato === "aperto");
+  const perTavolo = new Map();
+  aperti.forEach((c) => { if (!perTavolo.has(c.tavolo_id)) perTavolo.set(c.tavolo_id, []); perTavolo.get(c.tavolo_id).push(c); });
+  const vivi = (tavoli || []).filter((t) => t.attivo !== false && t.attivo !== 0)
+    .sort((a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome).localeCompare(String(b.nome), "it", { numeric: true }));
+  const zone = [];
+  vivi.forEach((t) => { const z = t.zona || "Sala"; if (zone.indexOf(z) < 0) zone.push(z); });
+  const noti = new Set(vivi.map((t) => t.id));
+  return {
+    zone: zone,
+    tavoli: vivi.map((t) => ({ tavolo: t, conti: perTavolo.get(t.id) || [] })),
+    // conti aperti su un tavolo che non c'è più (spento dopo): non devono sparire dalla vista
+    orfani: aperti.filter((c) => !noti.has(c.tavolo_id)),
+    coperti: aperti.reduce((s, c) => s + c.coperti, 0), contiAperti: aperti.length,
+  };
+}
+
+// Una riga del registro in parole.
+export function descrivi(e) {
+  const d = datiDi(e);
+  const tav = d.tavolo ? "tavolo " + d.tavolo : "tavolo";
+  if (e.tipo === "conto_aperto") return "Aperto il " + tav + " con " + (Number(d.coperti) || 0) + " coperti";
+  if (e.tipo === "conto_coperti") return "Coperti del " + tav + ": da " + (d.prima == null ? "?" : d.prima) + " a " + (Number(d.coperti) || 0);
+  if (e.tipo === "conto_spostato") return "Conto spostato dal tavolo " + (d.da || "?") + " al tavolo " + (d.tavolo || "?");
+  if (e.tipo === "conto_annullato") return "Annullato il conto del " + tav + (d.motivo ? ": " + d.motivo : "");
+  return EVENTI[e.tipo] || e.tipo;
+}
+
+// L'evento pronto da scrivere. chi = la persona entrata col codice; autorizza = chi ha messo il suo codice
+// per permetterlo (se serviva).
+export function evento(tipo, contoId, dati, chi, autorizza, quando) {
+  if (!EVENTI[tipo]) throw new Error("Tipo di evento sconosciuto: " + tipo);
+  if (!chi || !chi.id) throw new Error("Manca chi sta usando la cassa.");
+  return { conto_id: contoId || null, tipo: tipo, dati: JSON.stringify(dati || {}), persona_id: chi.id, persona_nome: chi.nome || "",
+    autorizza_id: autorizza && autorizza.id !== chi.id ? autorizza.id : null, avvenuto_il: quando || new Date().toISOString() };
+}

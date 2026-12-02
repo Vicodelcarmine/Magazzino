@@ -27,12 +27,16 @@ const PREDEFINITI = {
     dispositivo: "" },
   abbinamenti_fornitore: { descrizione: "", articolo_id: null, salta: false, contenuto: null },
   fatture: { imponibile: null, stato: "da_caricare", origine: "pdf", impronta: "", righe: "[]", nota: "" },
+  sala_tavoli: { zona: "Sala", posti: null, ordine: 0, attivo: true },
+  personale: { titolare: false, permessi: "[]", attivo: true },
+  cassa_eventi: { conto_id: null, dati: "{}", persona_id: null, persona_nome: "", autorizza_id: null, dispositivo: "" },
 };
 const DATE = { fornitori: ["creato_il", "aggiornato_il"], articoli: ["creato_il", "aggiornato_il"],
   piatti: ["creato_il", "aggiornato_il"], collegamenti_piatto: ["creato_il"], prezzi: ["creato_il"],
   righe_ricetta: ["valida_dal", "creato_il"], movimenti: ["registrato_il"],
   abbinamenti_fornitore: ["creato_il", "aggiornato_il"], fatture: ["creato_il", "aggiornato_il"],
-  ordini: ["creato_il", "aggiornato_il"] };
+  ordini: ["creato_il", "aggiornato_il"], sala_tavoli: ["creato_il", "aggiornato_il"], personale: ["creato_il", "aggiornato_il"],
+  cassa_eventi: ["registrato_il"] };
 
 export function conPredefiniti(tabella, riga, quando) {
   const out = Object.assign({}, PREDEFINITI[tabella] || {}, riga);
@@ -130,6 +134,7 @@ export function descrivi(op) {
     return (nomi[r.tipo] || "Movimento") + (r.quantita != null ? " (" + Math.abs(r.quantita) + ")" : "");
   }
   const cosa = { articoli: "articolo", piatti: "piatto", fornitori: "fornitore", righe_ricetta: "riga di ricetta", prezzi: "prezzo", collegamenti_piatto: "collegamento di un piatto",
-    abbinamenti_fornitore: "codice di un fornitore", fatture: "fattura", ordini: "ordine" }[op.tabella] || op.tabella;
+    abbinamenti_fornitore: "codice di un fornitore", fatture: "fattura", ordini: "ordine",
+    sala_tavoli: "tavolo", personale: "persona", cassa_eventi: "riga del registro di cassa" }[op.tabella] || op.tabella;
   return (op.tipo === "inserisci" ? "Nuovo " : "Modifica a ") + cosa + (r.nome ? " «" + r.nome + "»" : "");
 }

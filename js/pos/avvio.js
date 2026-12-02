@@ -1,0 +1,289 @@
+// La cassa nuova (POS): pagina a parte, stesso archivio del magazzino. Vedi PROGETTO-CASSA.md.
+// Tappa 3: si entra col proprio codice, si vedono i tavoli, si apre/sposta/annulla un conto, e ogni cosa
+// finisce nel registro. Comande, stampe e incassi arrivano con le tappe successive.
+import { CONFIG } from "../config.js";
+import { VERSIONE } from "../versione.js";
+import { creaArchivio } from "../archivio.js";
+import { creaDati } from "../dati.js";
+import { apriCopia } from "../copia.js";
+import { h, vuoto } from "../dom.js";
+import { nuovoId } from "../numeri.js";
+import { schermataAccesso, schermataScegliRistorante } from "../schermate/accesso.js";
+import { applicaSfondo, sfondoScelto } from "../sfondo.js";
+import * as regole from "./regole.js";
+
+const radice = document.getElementById("app");
+try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
+
+function archivioScelto() {
+  let nome = null;
+  try { nome = localStorage.getItem("erp.archivio"); } catch (e) { nome = null; }
+  return CONFIG.archivi[nome] ? nome : CONFIG.predefinito;
+}
+const nomeArchivio = archivioScelto();
+const archivio = creaArchivio({ nome: nomeArchivio, deposito: localStorage,
+  url: CONFIG.archivi[nomeArchivio].url, chiave: CONFIG.archivi[nomeArchivio].chiave });
+
+// Il nome di questo dispositivo nel registro: nasce una volta e resta.
+function dispositivo() {
+  try {
+    let d = localStorage.getItem("pos.dispositivo");
+    if (!d) { d = "cassa-" + Math.random().toString(36).slice(2, 6); localStorage.setItem("pos.dispositivo", d); }
+    return d;
+  } catch (e) { return "cassa"; }
+}
+
+const FERMO = 60000;      // dopo un minuto senza toccare lo schermo si richiede il codice
+const RINFRESCO = 15000;  // ogni quanto la sala si ridisegna da sola (per vedere ciò che fanno gli altri dispositivi)
+let ctx = null;           // { ristorante, dati }
+let chi = null;           // la persona entrata col suo codice
+let vista = "sala";
+let zona = null;
+let ultimoTocco = Date.now();
+let foglioAperto = null;
+let avviso = "";
+let giro = 0;
+
+["pointerdown", "keydown"].forEach((e) => document.addEventListener(e, () => { ultimoTocco = Date.now(); }, true));
+setInterval(() => {
+  if (!ctx) return;
+  if (chi && Date.now() - ultimoTocco > FERMO) return blocca();
+  if (chi && vista === "sala" && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
+}, 5000);
+let ultimoRinfresco = 0;
+
+function mostra(nodo) { radice.replaceChildren(nodo); }
+function chiudiFoglio() { if (foglioAperto) { foglioAperto.remove(); foglioAperto = null; } }
+function foglio(titolo, ...contenuto) {
+  chiudiFoglio();
+  const velo = h("div", { class: "velo", onclick: (ev) => { if (ev.target === velo) chiudiFoglio(); } },
+    h("div", { class: "foglio", role: "dialog", "aria-label": titolo },
+      h("div", { class: "testata" }, h("h3", {}, titolo), h("button", { type: "button", onclick: chiudiFoglio }, "Chiudi")), contenuto));
+  foglioAperto = velo;
+  document.body.append(velo);
+  return velo;
+}
+
+function guasto(e) {
+  if (e && e.tipo === "sessione") { ctx = null; chi = null; return parti(); }
+  mostra(h("main", { class: "centro" }, h("p", { class: "errore", role: "alert" }, (e && e.message) || "Qualcosa non ha funzionato."),
+    h("button", { onclick: parti }, "Riprova")));
+}
+
+async function parti() {
+  try {
+    if (!archivio.utente()) {
+      const piu = Object.keys(CONFIG.archivi).length > 1;
+      return mostra(schermataAccesso(archivio, parti, piu ? { archivi: CONFIG.archivi, scelto: nomeArchivio,
+        cambia: (n) => { try { localStorage.setItem("erp.archivio", n); } catch (e) { /* resta */ } location.reload(); } } : null));
+    }
+    // Stessi ricordi del magazzino: ristoranti visti l'ultima volta (per aprirsi senza rete) e ristorante preferito.
+    const uid = archivio.utente().id;
+    const chiaveInizio = "erp.inizio." + nomeArchivio + "." + uid, chiavePreferito = "erp.ristorante." + uid;
+    let ricordo = null;
+    try { ricordo = JSON.parse(localStorage.getItem(chiaveInizio) || "null"); } catch (e) { ricordo = null; }
+    let ristoranti;
+    try { ristoranti = await archivio.leggi("ristoranti", {}, "nome.asc"); }
+    catch (e) { if (e.tipo !== "rete" || !ricordo) throw e; ristoranti = ricordo.ristoranti; }
+    if (!ristoranti.length) return mostra(h("main", { class: "centro" }, vuoto("Prima crea il ristorante dal magazzino."), h("a", { class: "pulsante", href: "index.html" }, "Vai al magazzino")));
+    let preferito = null;
+    try { preferito = localStorage.getItem(chiavePreferito); } catch (e) { preferito = null; }
+    const scelto = ristoranti.find((r) => r.id === preferito) || (ristoranti.length === 1 ? ristoranti[0] : null);
+    if (!scelto) {
+      return mostra(schermataScegliRistorante(ristoranti, (r) => { try { localStorage.setItem(chiavePreferito, r.id); } catch (e) { /* si richiede */ } parti(); }, () => { location.href = "index.html"; }));
+    }
+    ctx = { ristorante: scelto, dati: creaDati(archivio, scelto.id, await apriCopia(), nomeArchivio + "|" + uid + "|" + scelto.id) };
+    blocca();
+  } catch (e) { guasto(e); }
+}
+
+// ----- il tastierino del codice -----
+// alCodice(persona) → una frase d'errore se non va bene, niente se va bene.
+function tastierino(titolo, sotto, alCodice, annulla) {
+  let cifre = "";
+  let occupato = false;
+  const punti = h("div", { class: "punti", "aria-hidden": "true" });
+  const errore = h("p", { class: "errore", role: "alert" });
+  const segna = () => punti.replaceChildren(...[0, 1, 2, 3].map((i) => h("span", { class: i < cifre.length ? "pieno" : "" })));
+  async function premi(c) {
+    if (occupato) return;
+    if (c === "⌫") { cifre = cifre.slice(0, -1); errore.textContent = ""; return segna(); }
+    if (cifre.length >= 4) return;
+    cifre += c; segna();
+    if (cifre.length < 4) return;
+    occupato = true;
+    let detto = "";
+    try {
+      const persone = await ctx.dati.personale();
+      const impronta = await regole.improntaCodice(ctx.ristorante.id, cifre);
+      const p = regole.personaDaImpronta(persone, impronta);
+      detto = p ? (await alCodice(p)) || "" : "Codice sbagliato.";
+    } catch (e) { detto = e.message || "Non riesco a controllare il codice."; }
+    occupato = false;
+    if (detto) { cifre = ""; segna(); errore.textContent = detto; }
+  }
+  segna();
+  const nodo = h("div", { class: "tastierino-scheda" },
+    h("h2", {}, titolo), sotto ? h("p", { class: "nota" }, sotto) : null, punti, errore,
+    h("div", { class: "tastierino" }, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((c) =>
+      (c ? h("button", { type: "button", class: "tasto-cifra", onclick: () => premi(c) }, c) : h("span", {})))),
+    annulla ? h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: annulla }, "Annulla")) : null);
+  nodo.tabIndex = -1;
+  nodo.addEventListener("keydown", (ev) => { if (/^\d$/.test(ev.key)) premi(ev.key); else if (ev.key === "Backspace") premi("⌫"); });
+  setTimeout(() => nodo.focus(), 0);
+  return nodo;
+}
+
+async function blocca() {
+  chi = null; chiudiFoglio(); vista = "sala";
+  let persone = [];
+  try { persone = await ctx.dati.personale(); } catch (e) { return guasto(e); }
+  const vivi = persone.filter((p) => p.attivo !== false && p.attivo !== 0);
+  if (!vivi.length) {
+    return mostra(h("main", { class: "centro" }, h("h1", {}, "Cassa"), h("p", { class: "nota" }, ctx.ristorante.nome),
+      vuoto("Nessuno ha ancora un codice. Si creano dal magazzino, alla pagina Personale."),
+      h("a", { class: "pulsante primario", href: "index.html#/personale" }, "Vai a Personale")));
+  }
+  mostra(h("main", { class: "centro" },
+    tastierino("Cassa", ctx.ristorante.nome + " — scrivi il tuo codice", (p) => { chi = p; ultimoTocco = Date.now(); disegna(); }),
+    h("footer", {}, "Versione " + VERSIONE)));
+}
+
+// Fa una cosa che richiede un permesso. Se chi è entrato non ce l'ha, può metterci il codice qualcuno che ce l'ha
+// (di norma il titolare): la cosa si fa, e nel registro restano tutti e due i nomi.
+function conPermesso(permesso, cosa, azione) {
+  if (regole.puo(chi, permesso)) return azione(null);
+  foglio("Serve un'autorizzazione",
+    tastierino(cosa, chi.nome + " non può farlo. Può metterci il codice chi ha il permesso.", (p) => {
+      if (!regole.puo(p, permesso)) return p.nome + " non ha questo permesso.";
+      chiudiFoglio(); azione(p);
+    }, chiudiFoglio));
+}
+
+async function scrivi(ev) {
+  try { await ctx.dati.registraEvento(ev, dispositivo()); avviso = ""; }
+  catch (e) { avviso = e.message || "Non salvato."; }
+  chiudiFoglio();
+  disegna();
+}
+
+const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
+const giornoOra = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+function daQuanto(iso) {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+}
+
+function sceltaCoperti(alNumero, adesso) {
+  const altro = h("input", { type: "text", inputmode: "numeric", placeholder: "altro numero", "aria-label": "Altro numero di coperti" });
+  return [
+    h("div", { class: "tastierino coperti" }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) =>
+      h("button", { type: "button", class: "tasto-cifra" + (n === adesso ? " scelto" : ""), onclick: () => alNumero(n) }, String(n)))),
+    h("div", { class: "dose" }, altro, h("button", { type: "button", onclick: () => {
+      const n = Number(String(altro.value).trim());
+      if (Number.isInteger(n) && n > 0 && n < 500) alNumero(n);
+    } }, "Va bene")),
+  ];
+}
+
+function apriTavolo(t) {
+  foglio("Tavolo " + t.nome + " — quanti coperti?", sceltaCoperti((n) =>
+    scrivi(regole.evento("conto_aperto", nuovoId(), { tavolo_id: t.id, tavolo: t.nome, coperti: n }, chi))));
+}
+
+function foglioConto(t, c, s) {
+  const liberi = s.tavoli.filter((x) => !x.conti.length);
+  const sposta = () => conPermesso("sposta", "Spostare il tavolo " + c.tavolo, (autorizza) => {
+    foglio("Sposta il tavolo " + c.tavolo + " su…", liberi.length ? h("div", { class: "griglia-tavoli" }, liberi.map((x) =>
+      h("button", { type: "button", class: "tavolo libero", onclick: () =>
+        scrivi(regole.evento("conto_spostato", c.id, { tavolo_id: x.tavolo.id, tavolo: x.tavolo.nome, da_id: c.tavolo_id, da: c.tavolo }, chi, autorizza)) },
+      h("strong", {}, x.tavolo.nome), h("span", { class: "nota" }, x.tavolo.zona || "")))) : vuoto("Non ci sono tavoli liberi."));
+  });
+  const annulla = () => {
+    const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo" });
+    const fai = (motivo) => { if (String(motivo || "").trim()) scrivi(regole.evento("conto_annullato", c.id, { tavolo: c.tavolo, motivo: String(motivo).trim() }, chi)); };
+    foglio("Annulla il conto del tavolo " + c.tavolo,
+      h("p", { class: "nota" }, "Il conto si chiude senza incasso. Resta nel registro, con il tuo nome e il motivo."),
+      h("div", { class: "azioni colonna" }, ["Aperto per sbaglio", "I clienti sono andati via"].map((m) => h("button", { type: "button", class: "pericolo", onclick: () => fai(m) }, m))),
+      h("div", { class: "dose" }, altro, h("button", { type: "button", class: "pericolo", onclick: () => fai(altro.value) }, "Annulla il conto")));
+  };
+  foglio("Tavolo " + c.tavolo,
+    h("ul", { class: "voci" },
+      h("li", { class: "voce" }, h("span", {}, "Coperti"), h("strong", {}, String(c.coperti))),
+      h("li", { class: "voce" }, h("span", {}, "Aperto"), h("strong", {}, "alle " + ora(c.aperto_il) + " da " + (c.aperto_da || "?") + " · " + daQuanto(c.aperto_il)))),
+    h("p", { class: "nota" }, "Le comande arrivano con la prossima tappa: per ora il conto è vuoto."),
+    h("div", { class: "azioni colonna" },
+      h("button", { type: "button", onclick: () => foglio("Tavolo " + c.tavolo + " — quanti coperti?",
+        sceltaCoperti((n) => (n === c.coperti ? chiudiFoglio() : scrivi(regole.evento("conto_coperti", c.id, { tavolo: c.tavolo, coperti: n, prima: c.coperti }, chi))), c.coperti)) }, "👥 Cambia i coperti"),
+      h("button", { type: "button", onclick: sposta }, "↔︎ Sposta su un altro tavolo"),
+      h("button", { type: "button", class: "pericolo", onclick: annulla }, "✕ Annulla il conto")));
+}
+
+function testata() {
+  const st = ctx.dati.stato();
+  return h("header", { class: "pos-testata" },
+    h("strong", { class: "nome-locale" }, ctx.ristorante.nome),
+    st.fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete") : null,
+    st.inAttesa ? h("span", { class: "bollo da_completare" }, st.inAttesa + " da spedire") : null,
+    st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
+    h("span", { class: "chi" }, "👤 " + chi.nome),
+    regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
+    h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
+}
+
+async function vistaSala() {
+  const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
+  const s = regole.sala(tavoli, eventi);
+  if (!s.tavoli.length) return [vuoto("Ancora nessun tavolo. Si creano dal magazzino, alla pagina Sala.")];
+  if (zona == null || s.zone.indexOf(zona) < 0) zona = s.zone[0];
+  const tessera = (x) => {
+    const t = x.tavolo, occupato = x.conti.length > 0, c = x.conti[0];
+    return h("button", { type: "button", class: "tavolo " + (occupato ? "occupato" : "libero") + (x.conti.length > 1 ? " doppio" : ""),
+      onclick: () => {
+        if (!occupato) return apriTavolo(t);
+        if (x.conti.length === 1) return foglioConto(t, c, s);
+        foglio("Tavolo " + t.nome + ": " + x.conti.length + " conti", h("p", { class: "nota" }, "Questo tavolo è stato aperto due volte (da due dispositivi). Scegli il conto."),
+          h("div", { class: "azioni colonna" }, x.conti.map((k) => h("button", { type: "button", onclick: () => foglioConto(t, k, s) }, k.coperti + " coperti, aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?")))));
+      } },
+      h("strong", {}, t.nome),
+      occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
+      occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il)) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null));
+  };
+  return [
+    h("ul", { class: "voci in-riga" },
+      h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
+      h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
+    s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => h("button", { type: "button", class: z === zona ? "qui primario" : "", onclick: () => { zona = z; disegna(); } }, z))) : null,
+    h("div", { class: "griglia-tavoli" }, s.tavoli.filter((x) => (x.tavolo.zona || "Sala") === zona).map(tessera)),
+    s.orfani.length ? [h("h3", {}, "Conti aperti su tavoli spenti"), h("div", { class: "griglia-tavoli" }, s.orfani.map((c) =>
+      h("button", { type: "button", class: "tavolo occupato", onclick: () => foglioConto(null, c, s) }, h("strong", {}, c.tavolo || "?"), h("span", {}, "👥 " + c.coperti))))] : null,
+  ];
+}
+
+async function vistaRegistro() {
+  const [eventi, persone] = await Promise.all([ctx.dati.eventiCassa(), ctx.dati.personale()]);
+  const nomi = new Map(persone.map((p) => [p.id, p.nome]));
+  const ultimi = regole.inOrdine(eventi).reverse().slice(0, 300);
+  return [
+    h("div", { class: "testata" }, h("h2", {}, "Registro"), h("a", { class: "pulsante", href: "index.html" }, "Magazzino")),
+    h("p", { class: "nota" }, "Tutto ciò che è successo in cassa, dal più recente. Niente si può modificare o cancellare."),
+    ultimi.length ? h("ul", { class: "lista" }, ultimi.map((e) => h("li", { class: "riga" + (e.tipo === "conto_annullato" ? " allarme" : "") },
+      h("strong", {}, regole.descrivi(e)), h("span", { class: "numero" }, giornoOra(e.avvenuto_il)),
+      h("span", { class: "nota" }, (e.persona_nome || "?") + (e.autorizza_id ? " · autorizzato da " + (nomi.get(e.autorizza_id) || "?") : "") + (e.dispositivo ? " · " + e.dispositivo : ""))))) : vuoto("Ancora niente."),
+  ];
+}
+
+async function disegna() {
+  if (!ctx || !chi) return;
+  const mio = ++giro;
+  try {
+    if (vista === "registro" && !regole.puo(chi, "registro")) vista = "sala";
+    const corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
+    if (mio !== giro || !chi) return;
+    ultimoRinfresco = Date.now();
+    mostra(h("div", { class: "pos-pagina" }, testata(), avviso ? h("p", { class: "errore", role: "alert" }, avviso) : null, h("main", {}, corpo)));
+  } catch (e) { guasto(e); }
+}
+
+if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch (e) { /* si lavora lo stesso */ } }
+parti();

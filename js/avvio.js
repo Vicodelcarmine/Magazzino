@@ -34,6 +34,7 @@ document.addEventListener("contextmenu", (ev) => {
 });
 import * as cassaPagina from "./schermate/cassa.js";
 import * as menuPagina from "./schermate/menu.js";
+import * as salaPagina from "./schermate/sala.js";
 import { vociDaSistemare } from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import { preparaSuono, suona, mostraAvviso } from "./avviso.js";
@@ -245,6 +246,8 @@ async function naviga() {
     else if (sezione === "ordini") vista = id ? await ordini.scheda(ctx, id, naviga) : await ordini.elenco(ctx);
     else if (sezione === "cassa") vista = await cassaPagina.pagina(ctx, naviga);
     else if (sezione === "allinea-menu") vista = await menuPagina.pagina(ctx, naviga);
+    else if (sezione === "sala") vista = await salaPagina.sala(ctx, naviga);
+    else if (sezione === "personale") vista = await salaPagina.personale(ctx, naviga);
     else if (sezione === "preventivi") vista = id ? await preventiviPagina.scheda(ctx, id, naviga) : await preventiviPagina.elenco(ctx, nomeArchivio, naviga);
     else if (sezione === "inventario") vista = await inventario.pagina(ctx, naviga);
     else if (sezione === "posta") vista = await posta.pagina(ctx, nomeArchivio, naviga);

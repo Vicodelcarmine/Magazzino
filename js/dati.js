@@ -11,6 +11,7 @@ import * as regoleOrdini from "./ordini.js";
 import * as cassa from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import * as preventivi from "./preventivi.js";
+import * as pos from "./pos/regole.js";
 
 export class ErroreDato extends Error {}
 
@@ -649,6 +650,48 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
     riapriOrdine(ordine) { return modifica("ordini", ordine.id, { stato: "aperto", fattura_id: null }); },
 
     // Tutto ciò che serve al motore dei conti, in una volta.
+    // ----- la cassa nuova (POS): tavoli, personale, registro. Le regole stanno in pos/regole.js -----
+    async tavoli() { return tutta("sala_tavoli"); },
+    async salvaTavolo(input) {
+      const dati = controlla(pos.tavolo(input, await tutta("sala_tavoli")));
+      if (input.id) return modifica("sala_tavoli", input.id, dati);
+      return (await archivio.inserisci("sala_tavoli", Object.assign({ id: nuovoId() }, qui, dati)))[0];
+    },
+    // «Dal tavolo 1 al tavolo 30»: nascono tutti insieme; quelli che ci sono già si saltano.
+    async creaTavoli(da, a, zona, posti) {
+      const esistenti = await tutta("sala_tavoli");
+      const serie = pos.serieTavoli(da, a, esistenti);
+      if (!serie.ok) throw new ErroreDato(serie.errore);
+      const righe = serie.nomi.map((n) => Object.assign({ id: nuovoId() }, qui, controlla(pos.tavolo({ nome: n, zona: zona, posti: posti }, []))));
+      if (righe.length) await archivio.inserisci("sala_tavoli", righe);
+      return { creati: righe.length, saltati: serie.saltati };
+    },
+    async personale() { return (await tutta("personale")).slice().sort(perNome); },
+    // Il codice arriva in chiaro solo fin qui: nell'archivio va la sua impronta. Due persone con lo stesso
+    // codice non si accettano (la cassa non saprebbe chi è entrato).
+    async salvaPersona(input) {
+      const tutte = await tutta("personale");
+      const esito = pos.persona(input, tutte);
+      const dati = controlla(esito);
+      if (esito.codice) {
+        dati.impronta = await pos.improntaCodice(ristoranteId, esito.codice);
+        if (tutte.some((p) => p.id !== input.id && p.impronta === dati.impronta)) throw new ErroreDato("Questo codice ce l'ha già un'altra persona: scegline un altro.");
+      }
+      try {
+        if (input.id) return await modifica("personale", input.id, dati);
+        return (await archivio.inserisci("personale", Object.assign({ id: nuovoId() }, qui, dati)))[0];
+      } catch (e) {
+        if (e.tipo === "doppione") throw new ErroreDato("Questo codice ce l'ha già un'altra persona: scegline un altro.");
+        throw e;
+      }
+    },
+    async eventiCassa() { return tutta("cassa_eventi"); },
+    // Una riga nuova nel registro della cassa (vedi pos.evento). Non si modifica e non si cancella.
+    async registraEvento(ev, dispositivo) {
+      const riga = Object.assign({ id: nuovoId(), autore_id: archivio.utente().id, dispositivo: dispositivo || "" }, qui, ev);
+      return (await archivio.inserisci("cassa_eventi", riga))[0];
+    },
+
     async perIConti(impostazioni) {
       const [articoli, piatti, righe, movimenti, prezzi, fornitori, ordini] = await Promise.all(
         ["articoli", "piatti", "righe_ricetta", "movimenti", "prezzi", "fornitori", "ordini"].map(tutta));

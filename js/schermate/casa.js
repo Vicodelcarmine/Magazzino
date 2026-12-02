@@ -16,6 +16,12 @@ const LAVORO = [
   ["costi", "💶", "Costi", "food cost e margini"],
   ["andamento", "📈", "Andamento", "grafici e sprechi"],
 ];
+// La cassa nuova: si prepara qui (tavoli, codici del personale) e si usa nella sua pagina a parte.
+const CASSA_NUOVA = [
+  ["pos", "🧾", "Apri la cassa", "tavoli e comande"],
+  ["sala", "🪑", "Sala", "i tavoli del locale"],
+  ["personale", "👥", "Personale", "codici e permessi"],
+];
 const ANAGRAFICA = [
   ["piatti", "🍽️", "Menu", "i piatti che vendi"],
   ["preparazioni", "🍲", "Preparazioni", "impasti, sughi, salse"],
@@ -62,11 +68,12 @@ export async function pagina(ctx) {
     if (dalMenu) { segni.piatti = ["da_completare", dalMenu + " novità dal menu"]; collegaMenu = true; }
   } catch (e) { /* i riquadri restano senza numeri */ }
 
-  const riquadro = (v) => h("a", { class: "reparto-icona pagina-" + v[0] + (segni[v[0]] && segni[v[0]][0] === "rifiutato" && v[0] === "ordini" ? " allarme" : ""), href: "#/" + (v[0] === "piatti" && collegaMenu ? "allinea-menu" : v[0]) },
+  const riquadro = (v) => h("a", { class: "reparto-icona pagina-" + v[0] + (segni[v[0]] && segni[v[0]][0] === "rifiutato" && v[0] === "ordini" ? " allarme" : ""), href: v[0] === "pos" ? "pos.html" : "#/" + (v[0] === "piatti" && collegaMenu ? "allinea-menu" : v[0]) },
     h("span", { class: "icona" }, v[1]), h("strong", {}, v[2]), h("span", { class: "nota" }, v[3]),
     segni[v[0]] ? h("span", { class: "bollo " + segni[v[0]][0] }, segni[v[0]][1]) : null);
   return h("section", { class: "casa" },
     h("div", { class: "griglia-reparti" }, LAVORO.map(riquadro)),
+    ctx.titolare ? [h("h3", {}, "Cassa nuova"), h("div", { class: "griglia-reparti" }, CASSA_NUOVA.map(riquadro))] : null,
     h("h3", {}, "Anagrafica"),
     h("div", { class: "griglia-reparti" }, ANAGRAFICA.map(riquadro)),
     sceltaSfondo());
