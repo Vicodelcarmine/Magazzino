@@ -175,7 +175,7 @@ export async function elenco(ctx) {
       posta.restano ? " · altri " + posta.restano + " da guardare: riapri questa pagina" : "",
       erroreposta ? " · la posta non si è potuta guardare (" + erroreposta + ")" : "") : null,
     scegliFile, stato, errore,
-    ctx.titolare ? h("p", { class: "nota" }, "Metro: il PDF della fattura. Tutti gli altri fornitori: il file XML della fattura elettronica.") : null,
+    ctx.titolare ? h("p", { class: "nota" }, "Metro e " + tabella.FORNITORI.map((f) => f.nome).join(", ") + ": il PDF della fattura. Gli altri fornitori: il file XML della fattura elettronica.") : null,
     bozza ? h("p", { class: "nota avviso" }, "Stavi rivedendo la fattura " + bozza.testata.numero + ": ",
       h("a", { href: "#/fatture/rivedi" }, "riprendila da dove eri")) : null,
     inRitardoOra.length ? h("p", { class: "errore" }, "Fatture attese e non arrivate: ",
