@@ -1,11 +1,12 @@
 // Fatture dei fornitori: caricare un PDF, rivedere le righe, farle entrare in magazzino.
-// Per ora si legge il PDF di Metro; il resto (rivedere, abbinare, caricare, annullare) è uguale
+// Si leggono i PDF di Metro e dei fornitori in fatture/tabella.js, e gli XML; il resto (rivedere, abbinare, caricare, annullare) è uguale
 // per qualunque fornitore e qualunque strada da cui arriverà la fattura.
 import { h, vuoto, conConferma, modulo } from "../dom.js";
 import { qta, euro, perCampo, parseNumero } from "../numeri.js";
 import * as metro from "../fatture/metro.js";
 import { leggiTesto } from "../fatture/pdf.js";
 import * as xml from "../fatture/xml.js";
+import * as tabella from "../fatture/tabella.js";
 import * as carico from "../fatture/carico.js";
 import { daBase64, mittenteBreve } from "../posta.js";
 import { inRitardo } from "../ordini.js";
@@ -43,7 +44,7 @@ async function fornitoreDaNome(ctx, nome) {
   return ctx.dati.salvaFornitore({ nome: nome.trim() }, tutti);
 }
 
-// Legge un file (PDF Metro o XML) e dice di che fornitore è. nome serve solo a riconoscere i .p7m.
+// Legge un file (PDF di un fornitore conosciuto, o XML) e dice di che fornitore è. nome serve solo a riconoscere i .p7m.
 async function leggiFile(ctx, bytes, nome) {
   if (/\.p7m$/i.test(nome || "")) {
     throw new Error("Questo è un file firmato (.p7m): per ora non lo so aprire. Dal cassetto fiscale scarica la versione «file fattura» in XML.");
@@ -54,11 +55,17 @@ async function leggiFile(ctx, bytes, nome) {
     let testo;
     try { testo = await leggiTesto(bytes.slice().buffer); }
     catch (e) { throw new Error("Non riesco ad aprire questo PDF: è rovinato o non è un vero PDF."); }
-    if (!metro.eMetro(testo)) {
-      throw new Error("Questo PDF non mi sembra una fattura Metro. In PDF leggo solo quelle; per gli altri fornitori serve il file XML.");
+    if (metro.eMetro(testo)) {
+      lettura = metro.leggi(testo);
+      if (lettura.ok) fornitore = await fornitoreMetro(ctx);
+    } else if (tabella.fornitoreDi(testo)) {
+      // I fornitori che mandano solo il PDF (Biancalani…): si riconoscono dalla partita IVA scritta nel foglio.
+      lettura = tabella.leggi(testo);
+      if (lettura.ok) fornitore = await fornitoreDaNome(ctx, lettura.fornitore);
+    } else {
+      throw new Error("Non riconosco questo PDF: leggo le fatture di Metro e di " + tabella.FORNITORI.map((f) => f.nome).join(", ")
+        + ". Per un altro fornitore serve il file XML, oppure una sua fattura da farmi imparare.");
     }
-    lettura = metro.leggi(testo);
-    if (lettura.ok) fornitore = await fornitoreMetro(ctx);
     origine = "pdf";
   } else {
     const testo = new TextDecoder("utf-8").decode(bytes);
@@ -92,6 +99,14 @@ async function apri(ctx, file) {
 const PER_VOLTA = 8;
 let postaInCorso = null;
 // Un solo giro per volta: se la pagina Fatture e il controllo periodico partono insieme, il secondo aspetta il primo.
+// Vero se chi scrive è uno dei fornitori in anagrafica: la prima parola del suo nome (almeno 4 lettere) sta nel mittente.
+export function mittenteFornitore(mittente, fornitori) {
+  const m = String(mittente || "").toLowerCase();
+  return (fornitori || []).some((f) => {
+    const prima = carico.nomeFornitore(f.nome).split(" ")[0].toLowerCase();
+    return f.attivo !== false && prima.length >= 4 && m.indexOf(prima) >= 0;
+  });
+}
 export function guardaPosta(ctx) {
   if (!postaInCorso) postaInCorso = giroDellaPosta(ctx).finally(() => { postaInCorso = null; });
   return postaInCorso;
@@ -114,7 +129,12 @@ async function giroDellaPosta(ctx) {
       if (e.tipo === "doppione") continue;
       await ctx.dati.segnaPosta(p.id, { stato: "scartata", nota: String(e.message || "Non letto").slice(0, 300) });
       // Non è una fattura: il documento non deve restare nel magazzino (può essere una busta paga, un atto…).
-      try { await ctx.dati.svuotaFilePosta(p.id); } catch (x) { /* resta la riga scartata; si riprova dalla pagina della posta */ }
+      // Ma se la manda un fornitore che conosciamo, il file si tiene: è una sua fattura che non so ancora leggere.
+      let daFornitore = false;
+      try { daFornitore = mittenteFornitore(p.mittente, await ctx.dati.fornitori()); } catch (x) { daFornitore = false; }
+      if (!daFornitore) {
+        try { await ctx.dati.svuotaFilePosta(p.id); } catch (x) { /* resta la riga scartata; si riprova dalla pagina della posta */ }
+      }
       esito.scartate += 1;
     }
   }

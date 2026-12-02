@@ -1,3 +1,3 @@
 // La versione dell'app sta SOLO qui. Chiunque la mostri o la usi la legge da questo file.
-export const VERSIONE = "0.39.2";
-export const TAPPA = "Tappe 1–3 in prova, carico da fattura (PDF Metro e XML)";
+export const VERSIONE = "0.40.0";
+export const TAPPA = "Tappe 1–3 in prova, carico da fattura (PDF Metro, PDF Biancalani e XML)";
