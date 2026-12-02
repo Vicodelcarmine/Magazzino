@@ -46,6 +46,29 @@ function serie(eventi) {
 }
 
 // dati: { articoli, piatti, righe, movimenti, prezzi, fornitori, impostazioni, adesso }
+// Cosa aveva di diverso una porzione venduta (movimenti.varianti, JSON): { senza: [id articolo…], baby: true }.
+// Restituisce null se la porzione era il piatto com'è, oppure { senza: [ids in ordine], baby, chiave }.
+// Un testo che non si legge vale «nessuna variante»: una vendita non deve mai sparire dai conti per questo.
+export function leggiVarianti(testo) {
+  if (testo == null || testo === "") return null;
+  let v = testo;
+  if (typeof testo === "string") { try { v = JSON.parse(testo); } catch (e) { return null; } }
+  if (!v || typeof v !== "object") return null;
+  const senza = Array.from(new Set((Array.isArray(v.senza) ? v.senza : []).filter((x) => typeof x === "string" && x))).sort();
+  const baby = v.baby === true;
+  if (!senza.length && !baby) return null;
+  return { senza: senza, baby: baby, chiave: (baby ? "b" : "") + "|" + senza.join(",") };
+}
+// Il contrario: da scrivere sulla vendita. Stringa vuota = nessuna variante.
+export function scriviVarianti(v) {
+  const pulite = leggiVarianti(v);
+  if (!pulite) return "";
+  const out = {};
+  if (pulite.senza.length) out.senza = pulite.senza;
+  if (pulite.baby) out.baby = true;
+  return JSON.stringify(out);
+}
+
 export function prepara(dati) {
   const adesso = ms(dati.adesso) == null ? Date.now() : ms(dati.adesso);
   const imp = dati.impostazioni || {};
@@ -54,6 +77,9 @@ export function prepara(dati) {
     giorniStorico: Math.max(1, Number(imp.giorni_storico) || 30),
     validitaPrezzo: Math.max(1, Number(imp.giorni_validita_prezzo) || 180),
     sogliaAllerta: Number.isFinite(Number(imp.soglia_allerta)) ? Number(imp.soglia_allerta) : 0.1,
+    // La baby: quanto costa rispetto al piatto intero e quanta merce consuma (tranne gli ingredienti «interi»).
+    babyPrezzo: Number(imp.baby_prezzo) > 0 && Number(imp.baby_prezzo) <= 1 ? Number(imp.baby_prezzo) : 0.6,
+    babyDose: Number(imp.baby_dose) > 0 && Number(imp.baby_dose) <= 1 ? Number(imp.baby_dose) : 0.6,
   };
   const articoli = new Map((dati.articoli || []).map((a) => [a.id, a]));
   const piatti = new Map((dati.piatti || []).map((p) => [p.id, p]));
@@ -109,6 +135,37 @@ export function prepara(dati) {
     return memoRicette.get(k);
   }
 
+  const vero = (x) => x === true || x === 1;
+  // Le righe della distinta del piatto valide nel momento t (non esplose: le preparazioni restano intere).
+  function righeDirette(piattoId, t) {
+    return (perPadrone.get("p:" + piattoId) || []).filter((r) => !(r.dal != null && r.dal > t) && !(r.al != null && r.al <= t));
+  }
+  // Un piatto si può fare baby se nella distinta ha almeno un ingrediente che nella baby resta intero (il panetto).
+  function puoBaby(piattoId, t) {
+    return righeDirette(piattoId, t).some((r) => { const a = articoli.get(r.articolo); return a && vero(a.baby_intero); });
+  }
+  // La ricetta di UNA porzione con le sue varianti. «Senza» toglie le righe di quegli articoli (o preparazioni,
+  // intere); «baby» porta alla dose baby tutto tranne gli ingredienti segnati «interi». Su un piatto che non
+  // può essere baby il segno non cambia niente: meglio scaricare il piatto intero che il 60% per errore.
+  function ricettaVariata(piattoId, t, v) {
+    if (!v) return ricetta(piattoId, t);
+    const k = piattoId + "|" + fase(t) + "|" + v.chiave;
+    if (!memoRicette.has(k)) {
+      const out = new Map();
+      const senza = new Set(v.senza);
+      const baby = v.baby && puoBaby(piattoId, t);
+      righeDirette(piattoId, t).forEach((r) => {
+        if (senza.has(r.articolo)) return;
+        const a = articoli.get(r.articolo);
+        const f = baby && !(a && vero(a.baby_intero)) ? opz.babyDose : 1;
+        if (a && a.prodotto_in_cucina) esplodi("a:" + r.articolo, t, f * r.q, out, 1);
+        else out.set(r.articolo, (out.get(r.articolo) || 0) + f * r.q);
+      });
+      memoRicette.set(k, out);
+    }
+    return memoRicette.get(k);
+  }
+
   // ----- movimenti -----
   const annullati = new Set();
   (dati.movimenti || []).forEach((m) => { if (m.tipo === "annullamento" && m.annulla_id) annullati.add(m.annulla_id); });
@@ -134,8 +191,9 @@ export function prepara(dati) {
     else if (m.tipo === "vendita" && q > 0) {
       const prezzo = m.importo_unitario == null || m.importo_unitario === "" ? null : Number(m.importo_unitario);
       if (!venditePiatto.has(m.piatto_id)) venditePiatto.set(m.piatto_id, []);
-      venditePiatto.get(m.piatto_id).push({ t: t, q: q, prezzo: prezzo });
-      ricetta(m.piatto_id, t).forEach((dose, articolo) => di(articolo).consumi.push({ t: t, q: q * dose }));
+      const varianti = leggiVarianti(m.varianti);
+      venditePiatto.get(m.piatto_id).push({ t: t, q: q, prezzo: prezzo, varianti: varianti });
+      ricettaVariata(m.piatto_id, t, varianti).forEach((dose, articolo) => di(articolo).consumi.push({ t: t, q: q * dose }));
       if (primaVendita == null || t < primaVendita) primaVendita = t;
       if (ultimaVendita == null || t > ultimaVendita) ultimaVendita = t;
     }
@@ -149,7 +207,8 @@ export function prepara(dati) {
   return {
     adesso: adesso, opz: opz, articoli: articoli, piatti: piatti, fornitori: fornitori,
     inArrivo: inArrivo,
-    prezzi: dati.prezzi || [], ricetta: ricetta, venditePiatto: venditePiatto, acquisti: acquisti,
+    prezzi: dati.prezzi || [], ricetta: ricetta, ricettaVariata: ricettaVariata, righeDirette: righeDirette, puoBaby: puoBaby,
+    venditePiatto: venditePiatto, acquisti: acquisti,
     primaVendita: primaVendita, ultimaVendita: ultimaVendita,
     mov: (id) => mov.get(id) || vuota,
   };
@@ -378,6 +437,19 @@ export function foodCost(c) {
     }
     return memo.get(id);
   };
+  // Il costo della merce di una porzione, data la sua ricetta (già con le eventuali varianti).
+  const costoDi = (ricetta) => {
+    let teorico = 0, reale = 0;
+    ricetta.forEach((q, articoloId) => { const d = dati(articoloId), euro = d.euro || 0; teorico += q * euro; reale += q * d.coef * euro; });
+    return { teorico: teorico, reale: reale };
+  };
+  // Il costo reale di una porzione VENDUTA: se aveva varianti (senza, baby) è quello della sua ricetta, non del piatto intero.
+  const memoVendita = new Map();
+  const costoVendita = (piattoId, varianti) => {
+    const k = piattoId + "|" + (varianti ? varianti.chiave : "");
+    if (!memoVendita.has(k)) memoVendita.set(k, costoDi(c.ricettaVariata(piattoId, c.adesso, varianti)).reale);
+    return memoVendita.get(k);
+  };
   const piatti = [];
   c.piatti.forEach((p) => {
     if (p.stato === "archiviato") return;
@@ -392,18 +464,29 @@ export function foodCost(c) {
       righe.push({ id: articoloId, nome: d.a ? d.a.nome : "?", udm: d.a ? d.a.udm : "", quantita: q, prezzoUdm: d.euro,
         fornitore: d.fornitore, coef: d.coef, costoTeorico: q * euro, costoReale: q * d.coef * euro });
     });
-    let venduti = 0, conPrezzo = 0, ricavo = 0;
+    // costoVenduto: la merce delle porzioni vendute CON un prezzo, ognuna con le sue varianti (una baby costa meno).
+    let venduti = 0, conPrezzo = 0, ricavo = 0, costoVenduto = 0, conVarianti = 0;
     (c.venditePiatto.get(p.id) || []).forEach((v) => {
       venduti += v.q;
-      if (v.prezzo != null && v.prezzo >= 0) { conPrezzo += v.q; ricavo += v.q * v.prezzo; }
+      if (v.varianti) conVarianti += v.q;
+      if (v.prezzo != null && v.prezzo >= 0) { conPrezzo += v.q; ricavo += v.q * v.prezzo; costoVenduto += v.q * (v.varianti ? costoVendita(p.id, v.varianti) : reale); }
     });
     const listino = Number(p.prezzo_listino) > 0 ? Number(p.prezzo_listino) : null;
     const incasso = conPrezzo > 0 ? ricavo / conPrezzo : null;
+    const costoMedio = conPrezzo > 0 ? costoVenduto / conPrezzo : reale; // senza varianti è proprio il costo del piatto
+    let baby = null;
+    if (c.puoBaby(p.id, c.adesso)) {
+      const cb = costoDi(c.ricettaVariata(p.id, c.adesso, { senza: [], baby: true, chiave: "b|" }));
+      const prezzoBaby = listino ? Math.round(listino * c.opz.babyPrezzo * 100) / 100 : null;
+      baby = { prezzo: prezzoBaby, costoTeorico: cb.teorico, costoReale: cb.reale, fc: prezzoBaby ? cb.reale / prezzoBaby : null };
+    }
     piatti.push({
       id: p.id, nome: p.nome, categoria: p.categoria || "Senza categoria", costoTeorico: teorico, costoReale: reale,
       listino: listino, incasso: incasso, fcListino: listino ? reale / listino : null,
-      fcIncasso: incasso > 0 ? reale / incasso : null, margine: incasso > 0 ? incasso - reale : (listino ? listino - reale : null),
-      venduti: venduti, vendutiConPrezzo: conPrezzo, ricavo: ricavo, righe: righe, mancanoPrezzi: mancano,
+      fcIncasso: incasso > 0 ? costoMedio / incasso : null, margine: incasso > 0 ? incasso - costoMedio : (listino ? listino - reale : null),
+      venduti: venduti, vendutiConPrezzo: conPrezzo, vendutiConVarianti: conVarianti, ricavo: ricavo, costoVenduto: costoVenduto,
+      righe: righe, mancanoPrezzi: mancano, baby: baby,
+      aggiunta: p.aggiunta === true || p.aggiunta === 1,
       senzaMerce: p.senza_merce === true || p.senza_merce === 1,
     });
   });
@@ -419,13 +502,13 @@ export function foodCost(c) {
     const k = cat.get(p.categoria);
     k.piatti += 1;
     // Solo le vendite con un prezzo: costo e ricavo devono riguardare le stesse porzioni.
-    k.costo += p.costoReale * p.vendutiConPrezzo;
+    k.costo += p.costoVenduto;
     k.ricavo += p.ricavo;
   });
   const categorie = Array.from(cat.values()).map((k) => Object.assign(k, { fc: k.ricavo > 0 ? k.costo / k.ricavo : null }))
     .sort((a, b) => a.categoria.localeCompare(b.categoria, "it"));
   const costo = categorie.reduce((s, k) => s + k.costo, 0), ricavo = categorie.reduce((s, k) => s + k.ricavo, 0);
-  return { piatti: piatti, categorie: categorie, senzaMerce: senzaMerce, incassoSenzaMerce: incassoSenzaMerce,
+  return { piatti: piatti, categorie: categorie, senzaMerce: senzaMerce, incassoSenzaMerce: incassoSenzaMerce, costoVendita: costoVendita,
     totale: { costo: costo, ricavo: ricavo, fc: ricavo > 0 ? costo / ricavo : null } };
 }
 
@@ -467,7 +550,8 @@ export function lunedi(t) {
 // Settimana per settimana: quanto si è incassato dai piatti, quanto è costata la merce
 // di quei piatti (ricetta × sfrido, ai prezzi di oggi) e quanto si è comprato.
 export function settimane(c) {
-  const costoDi = new Map(foodCost(c).piatti.map((p) => [p.id, p.costoReale]));
+  const fc = foodCost(c);
+  const costoDi = new Map(fc.piatti.map((p) => [p.id, p.costoReale]));
   const per = new Map();
   const di = (t) => {
     const k = lunedi(t);
@@ -480,7 +564,7 @@ export function settimane(c) {
       if (v.prezzo == null || !(v.prezzo >= 0)) return; // costo e ricavo sulle stesse porzioni
       const s = di(v.t);
       s.ricavo += v.q * v.prezzo;
-      s.costo += v.q * costo;
+      s.costo += v.q * (v.varianti && costoDi.has(piattoId) ? fc.costoVendita(piattoId, v.varianti) : costo);
       s.porzioni += v.q;
     });
   });

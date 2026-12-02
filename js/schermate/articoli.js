@@ -48,6 +48,7 @@ export function campiArticolo(a, articoli, corto, fornitori) {
     corto || !fornitori ? null : campo("Fornitore fisso", scelta("fornitore_fisso_id",
       [["", "— nessuno: vince il prezzo migliore —"]].concat(fornitori.filter((f) => f.attivo !== false || f.id === a.fornitore_fisso_id).map((f) => [f.id, f.nome])),
       a.fornitore_fisso_id || ""), "Se lo scegli, la Spesa mette questo articolo sempre nel suo ordine, anche quando un altro costa meno."),
+    corto ? null : spunta("baby_intero", "Nella porzione baby resta intero (per esempio il panetto della pizza)", a.baby_intero === true || a.baby_intero === 1),
     corto ? null : spunta("attivo", "Articolo attivo", a.attivo !== false),
   ];
 }

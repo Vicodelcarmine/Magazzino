@@ -38,6 +38,7 @@ function campi(p, articoli) {
     campo("Quanta ne prepari di solito", h("input", {
       name: "lotto_abituale", inputmode: "decimal", value: perCampo(p.id ? lotto(p) : ""), autocomplete: "off",
     }), "Per esempio 16 se ogni volta fai 16 kg di impasto. La ricetta la scrivi per questa quantità."),
+    spunta("baby_intero", "Nella porzione baby resta intera (per esempio il panetto della pizza)", p.baby_intero === true || p.baby_intero === 1),
     p.id ? spunta("attivo", "Preparazione attiva", p.attivo !== false) : null,
   ];
 }

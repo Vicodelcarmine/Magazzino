@@ -1,6 +1,7 @@
 // Controlli sui dati prima di scriverli. Funzioni pure: niente rete, niente pagina.
 // Ogni funzione restituisce { ok: true, dati } oppure { ok: false, errore }.
 import { parseNumero, pulisci } from "./numeri.js";
+import { scriviAggiuntaPer } from "./varianti.js";
 
 export const UNITA = ["kg", "L", "pz"];
 
@@ -49,6 +50,8 @@ export function articolo(input) {
   };
   // Il fornitore fisso si tocca solo dove lo si può scegliere: i moduli corti non lo cancellano.
   if (Object.prototype.hasOwnProperty.call(input, "fornitore_fisso_id")) dati.fornitore_fisso_id = input.fornitore_fisso_id || null;
+  // Nella porzione baby resta intero (il panetto): anche questo si tocca solo dove c'è la spunta.
+  if (Object.prototype.hasOwnProperty.call(input, "baby_intero")) dati.baby_intero = input.baby_intero === true;
   return { ok: true, dati: dati };
 }
 
@@ -64,6 +67,12 @@ export function piatto(input) {
   const dati = { nome: nome, categoria: pulisci(input.categoria), prezzo_listino: prezzo, senza_merce: input.senza_merce === true };
   // speciale lo decide il menu: si scrive solo quando arriva da lì, così salvare la scheda non lo azzera.
   if (input.speciale != null) dati.speciale = input.speciale === true;
+  // aggiunta: si vende sopra un altro piatto. Si scrive solo dai moduli che la mostrano, come sopra.
+  if (input.aggiunta != null) {
+    dati.aggiunta = input.aggiunta === true;
+    dati.aggiunta_per = dati.aggiunta ? scriviAggiuntaPer(input.aggiunta_per) : "";
+    if (dati.aggiunta && !(prezzo > 0)) return no("Un'aggiunta ha sempre un prezzo: scrivilo.");
+  }
   return { ok: true, dati: dati };
 }
 
@@ -74,13 +83,12 @@ export function preparazione(input) {
   if (UNITA.indexOf(input.udm) < 0) return no("Scegli l'unità di misura.");
   const lotto = parseNumero(input.lotto_abituale);
   if (lotto == null || !(lotto > 0)) return no("Scrivi quanta ne prepari di solito (un numero maggiore di zero).");
-  return {
-    ok: true,
-    dati: {
-      nome: nome, categoria: pulisci(input.categoria), udm: input.udm, tipo: "ricetta",
-      prodotto_in_cucina: true, lotto_abituale: lotto, attivo: input.attivo !== false,
-    },
+  const dati = {
+    nome: nome, categoria: pulisci(input.categoria), udm: input.udm, tipo: "ricetta",
+    prodotto_in_cucina: true, lotto_abituale: lotto, attivo: input.attivo !== false,
   };
+  if (Object.prototype.hasOwnProperty.call(input, "baby_intero")) dati.baby_intero = input.baby_intero === true;
+  return { ok: true, dati: dati };
 }
 
 // righePrep: le righe aperte delle ricette di TUTTE le preparazioni.

@@ -67,7 +67,7 @@ export function piattiDelMenu(dati, modifiche) {
       const ov = edits[vecchia] || {};
       out.push({
         chiave: p.id ? String(p.id) : vecchia, altre: p.id ? [vecchia] : [],
-        slug: cat.slug, categoria: categoria, aggiunto: false,
+        slug: cat.slug, categoria: categoria, aggiunto: false, nomeBase: p.nome, codice: p.id ? String(p.id) : "",
         nome: senzaStella(ov.nome || p.nome),
         prezzo: parseNumero(ov.prezzo != null && ov.prezzo !== "" ? ov.prezzo : p.prezzo),
         speciale: !!("speciale" in ov ? ov.speciale : p.speciale),
@@ -79,13 +79,21 @@ export function piattiDelMenu(dati, modifiche) {
       const vecchia = "+" + cat.slug + "::" + a.nome;
       out.push({
         chiave: a.id ? String(a.id) : vecchia, altre: a.id ? [vecchia] : [],
-        slug: cat.slug, categoria: categoria, aggiunto: true,
+        slug: cat.slug, categoria: categoria, aggiunto: true, nomeBase: a.nome, codice: a.id ? String(a.id) : "",
         nome: senzaStella(a.nome), prezzo: parseNumero(a.prezzo),
         speciale: !!a.speciale, congelato: !!a.congelato,
       });
     });
   });
   return out;
+}
+
+// Ciò che serve alla funzione «congela solo questo piatto» dell'archivio del menu (erp_congela,
+// vedi archivio/menu/01-congela-piatto.sql) per trovare questo piatto. La chiave del gestionale la
+// aggiunge chi chiama: qui non c'è e non ci deve stare.
+export function perCongelare(voce, congelato) {
+  return { p_tipo: voce.aggiunto ? "aggiunto" : "base", p_slug: voce.slug, p_nome: voce.nomeBase,
+    p_id: voce.aggiunto && voce.codice ? voce.codice : null, p_congelato: congelato === true };
 }
 
 // Legge il menu dal suo indirizzo pubblico. Se le modifiche non si riescono a leggere NON si va avanti
@@ -173,7 +181,8 @@ export function confronta(voci, piatti, collegamenti) {
     esito.collegati.push({ voce: v, piatto: piatto, collegamento: legame, chiaveVecchia: vecchia, differenze: differenze(piatto, v) });
   });
   const legati = new Set(legami.map((c) => c.piatto_id));
-  const liberi = piatti.filter((p) => p.stato !== "archiviato" && !legati.has(p.id));
+  // Le aggiunte («Bufala +2 €») nel menu non ci sono: non si propongono come candidati.
+  const liberi = piatti.filter((p) => p.stato !== "archiviato" && !legati.has(p.id) && !(p.aggiunta === true || p.aggiunta === 1));
   const perNome = new Map();
   liberi.forEach((p) => { const k = semplice(p.nome); perNome.set(k, (perNome.get(k) || []).concat(p)); });
   const quanteVoci = new Map();
