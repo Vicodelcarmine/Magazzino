@@ -11,6 +11,7 @@ import { nuovoId } from "../numeri.js";
 import { schermataAccesso, schermataScegliRistorante } from "../schermate/accesso.js";
 import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
+import { vistaConto } from "./comanda.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -38,6 +39,7 @@ const RINFRESCO = 15000;  // ogni quanto la sala si ridisegna da sola (per veder
 let ctx = null;           // { ristorante, dati }
 let chi = null;           // la persona entrata col suo codice
 let vista = "sala";
+let contoAperto = null;   // il conto che si sta guardando (vista «conto»)
 let zona = null;
 let ultimoTocco = Date.now();
 let foglioAperto = null;
@@ -160,11 +162,14 @@ function conPermesso(permesso, cosa, azione) {
     }, chiudiFoglio));
 }
 
+// Scrive una riga nel registro e ridisegna. Restituisce vero se è stata salvata (anche in coda, senza rete).
 async function scrivi(ev) {
+  let ok = true;
   try { await ctx.dati.registraEvento(ev, dispositivo()); avviso = ""; }
-  catch (e) { avviso = e.message || "Non salvato."; }
+  catch (e) { avviso = e.message || "Non salvato."; ok = false; }
   chiudiFoglio();
-  disegna();
+  await disegna();
+  return ok;
 }
 
 const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
@@ -187,8 +192,12 @@ function sceltaCoperti(alNumero, adesso) {
 }
 
 function apriTavolo(t) {
-  foglio("Tavolo " + t.nome + " — quanti coperti?", sceltaCoperti((n) =>
-    scrivi(regole.evento("conto_aperto", nuovoId(), { tavolo_id: t.id, tavolo: t.nome, coperti: n }, chi))));
+  // Aperto il tavolo si va dritti al suo conto, pronti a prendere la comanda.
+  foglio("Tavolo " + t.nome + " — quanti coperti?", sceltaCoperti((n) => {
+    const id = nuovoId();
+    contoAperto = id; vista = "conto";
+    scrivi(regole.evento("conto_aperto", id, { tavolo_id: t.id, tavolo: t.nome, coperti: n }, chi));
+  }));
 }
 
 function foglioConto(t, c, s) {
@@ -201,7 +210,15 @@ function foglioConto(t, c, s) {
   });
   const annulla = () => {
     const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo" });
-    const fai = (motivo) => { if (String(motivo || "").trim()) scrivi(regole.evento("conto_annullato", c.id, { tavolo: c.tavolo, motivo: String(motivo).trim() }, chi)); };
+    const pieno = (c.righe || []).some((r) => r.qta > r.tolte);
+    // Un conto con righe già partite vale dei soldi: annullarlo è come togliere tutte le righe, e chiede lo stesso permesso.
+    if (pieno && !annulla.autorizzato) {
+      return conPermesso("togli_dopo", "Annullare il conto del tavolo " + c.tavolo + " (" + c.totale.toFixed(2).replace(".", ",") + " €)", (p) => { annulla.autorizzato = true; annulla.da = p; annulla(); });
+    }
+    const autorizza = annulla.da || null;
+    annulla.autorizzato = false; annulla.da = null;
+    const fai = (motivo) => { if (String(motivo || "").trim()) scrivi(regole.evento("conto_annullato", c.id,
+      Object.assign({ tavolo: c.tavolo, motivo: String(motivo).trim() }, pieno ? { valeva: c.totale } : {}), chi, autorizza)); };
     foglio("Annulla il conto del tavolo " + c.tavolo,
       h("p", { class: "nota" }, "Il conto si chiude senza incasso. Resta nel registro, con il tuo nome e il motivo."),
       h("div", { class: "azioni colonna" }, ["Aperto per sbaglio", "I clienti sono andati via"].map((m) => h("button", { type: "button", class: "pericolo", onclick: () => fai(m) }, m))),
@@ -210,8 +227,8 @@ function foglioConto(t, c, s) {
   foglio("Tavolo " + c.tavolo,
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Coperti"), h("strong", {}, String(c.coperti))),
-      h("li", { class: "voce" }, h("span", {}, "Aperto"), h("strong", {}, "alle " + ora(c.aperto_il) + " da " + (c.aperto_da || "?") + " · " + daQuanto(c.aperto_il)))),
-    h("p", { class: "nota" }, "Le comande arrivano con la prossima tappa: per ora il conto è vuoto."),
+      h("li", { class: "voce" }, h("span", {}, "Aperto"), h("strong", {}, "alle " + ora(c.aperto_il) + " da " + (c.aperto_da || "?") + " · " + daQuanto(c.aperto_il))),
+      h("li", { class: "voce" }, h("span", {}, "Conto"), h("strong", {}, (c.totale || 0).toFixed(2).replace(".", ",") + " € · " + (c.comande || 0) + ((c.comande || 0) === 1 ? " comanda" : " comande")))),
     h("div", { class: "azioni colonna" },
       h("button", { type: "button", onclick: () => foglio("Tavolo " + c.tavolo + " — quanti coperti?",
         sceltaCoperti((n) => (n === c.coperti ? chiudiFoglio() : scrivi(regole.evento("conto_coperti", c.id, { tavolo: c.tavolo, coperti: n, prima: c.coperti }, chi))), c.coperti)) }, "👥 Cambia i coperti"),
@@ -241,13 +258,13 @@ async function vistaSala() {
     return h("button", { type: "button", class: "tavolo " + (occupato ? "occupato" : "libero") + (x.conti.length > 1 ? " doppio" : ""),
       onclick: () => {
         if (!occupato) return apriTavolo(t);
-        if (x.conti.length === 1) return foglioConto(t, c, s);
+        if (x.conti.length === 1) { contoAperto = c.id; vista = "conto"; return disegna(); }
         foglio("Tavolo " + t.nome + ": " + x.conti.length + " conti", h("p", { class: "nota" }, "Questo tavolo è stato aperto due volte (da due dispositivi). Scegli il conto."),
           h("div", { class: "azioni colonna" }, x.conti.map((k) => h("button", { type: "button", onclick: () => foglioConto(t, k, s) }, k.coperti + " coperti, aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?")))));
       } },
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
-      occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il)) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null));
+      occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (x.conti.reduce((n, k) => n + k.totale, 0) ? " · " + x.conti.reduce((n, k) => n + k.totale, 0).toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null));
   };
   return [
     h("ul", { class: "voci in-riga" },
@@ -278,7 +295,16 @@ async function disegna() {
   const mio = ++giro;
   try {
     if (vista === "registro" && !regole.puo(chi, "registro")) vista = "sala";
-    const corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
+    let corpo;
+    if (vista === "conto") {
+      const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
+      const s = regole.sala(tavoli, eventi);
+      const c = regole.conti(eventi).get(contoAperto);
+      if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
+      else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
+        azioniTavolo: () => foglioConto(null, c, s), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi });
+    }
+    if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;
     ultimoRinfresco = Date.now();
     mostra(h("div", { class: "pos-pagina" }, testata(), avviso ? h("p", { class: "errore", role: "alert" }, avviso) : null, h("main", {}, corpo)));

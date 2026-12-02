@@ -1,0 +1,198 @@
+// Il conto di un tavolo: si scelgono i piatti, si compone la comanda e la si invia.
+// Finché non è inviata la comanda è una BOZZA che vive su questo dispositivo: si può cambiare liberamente,
+// nel registro non c'è ancora niente. Inviata, è una riga del registro e ogni riga tolta dopo resta scritta.
+import { h, vuoto } from "../dom.js";
+import { euro, nuovoId } from "../numeri.js";
+import { filtra } from "../cerca.js";
+import { righeAperte } from "../convalida.js";
+import { aggiuntePer, baseDelPiatto } from "../varianti.js";
+import * as regole from "./regole.js";
+
+const vero = (x) => x === true || x === 1;
+const chiaveBozza = (contoId) => "pos.bozza." + contoId;
+export function leggiBozza(contoId) {
+  try { const v = JSON.parse(localStorage.getItem(chiaveBozza(contoId)) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+export function salvaBozza(contoId, righe) {
+  try {
+    if (righe && righe.length) localStorage.setItem(chiaveBozza(contoId), JSON.stringify(righe));
+    else localStorage.removeItem(chiaveBozza(contoId));
+  } catch (e) { /* la bozza resta solo a schermo */ }
+}
+
+// La categoria e la ricerca restano quelle scelte mentre si passa da un tavolo all'altro.
+let categoriaScelta = null;
+
+const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
+
+// env: { ctx, chi, conto, torna(), azioniTavolo(), foglio(), chiudiFoglio(), conPermesso(), scrivi(evento) → vero se salvato }
+export async function vistaConto(env) {
+  const { ctx, chi, conto: c } = env;
+  const piatti = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato");
+  const vendibili = piatti.filter((p) => !vero(p.aggiunta));
+  const categorie = Array.from(new Set(vendibili.map((p) => p.categoria || "Senza categoria"))).sort((a, b) => a.localeCompare(b, "it"));
+  if (categoriaScelta == null || categorie.indexOf(categoriaScelta) < 0) categoriaScelta = categorie[0] || null;
+  const babyPrezzo = ctx.ristorante.baby_prezzo;
+  let bozza = leggiBozza(c.id);
+  let cerca = "";
+
+  const zonaBozza = h("div", {});
+  const zonaPiatti = h("div", { class: "griglia-piatti" });
+  const zonaCategorie = h("nav", { class: "secondario categorie" });
+  const errore = h("p", { class: "errore", role: "alert" });
+
+  function cambiaBozza(nuova) { bozza = nuova.filter((r) => r.qta > 0); salvaBozza(c.id, bozza); disegnaBozza(); }
+
+  // Ciò che si può fare a una riga: cosa togliere (gli ingredienti della distinta), se può essere baby, le aggiunte.
+  async function possibilita(piatto) {
+    const [righe, articoli, righePrep] = await Promise.all([ctx.dati.righeDi({ piatto_id: piatto.id }), ctx.dati.articoli(), ctx.dati.righePreparazioni()]);
+    const perId = new Map(articoli.map((a) => [a.id, a]));
+    const ingredienti = righeAperte(righe).map((r) => perId.get(r.articolo_id)).filter(Boolean);
+    // La base (l'impasto e ciò di cui è fatto: farina, sale, olio) non si può togliere: non si mostra.
+    const base = baseDelPiatto(articoli, righePrep);
+    return { ingredienti: ingredienti, togliibili: ingredienti.filter((a) => !base.has(a.id)),
+      baby: ingredienti.some((a) => vero(a.baby_intero)), aggiunte: aggiuntePer(piatto, piatti) };
+  }
+
+  async function modificaRiga(riga) {
+    const piatto = piatti.find((p) => p.id === riga.piatto_id);
+    if (!piatto) return;
+    let p;
+    try { p = await possibilita(piatto); } catch (e) { p = { ingredienti: [], togliibili: [], baby: false, aggiunte: [] }; }
+    const suoi = p.togliibili;
+    const piu = riga.qta > 1;
+    // Con più porzioni uguali si lavora UNA porzione alla volta (la bufala solo su una, una alla seconda portata…):
+    // quella porzione si stacca dalle altre e diventa una riga sua. «Tutte» resta a un tocco.
+    const st = { tutte: !piu, uscita: riga.uscita || 1, baby: riga.baby === true, senza: new Set((riga.senza || []).map((x) => x.id)),
+      aggiunte: new Set((riga.aggiunte || []).map((a) => a.piatto_id)) };
+    const corpo = h("div", {});
+    const nota = h("input", { type: "text", value: riga.nota || "", placeholder: "Nota per la cucina (ben cotta, tagliata in 8…)", "aria-label": "Nota", maxlength: "80" });
+    const quante = () => (st.tutte ? riga.qta : 1);
+    const nuova = () => regole.rigaDaPiatto(piatto, { qta: quante(), uscita: st.uscita, baby: st.baby && p.baby, babyPrezzo: babyPrezzo, nota: nota.value,
+      senza: suoi.filter((a) => st.senza.has(a.id)), aggiunte: p.aggiunte.filter((a) => st.aggiunte.has(a.id)) });
+    const resto = () => (st.tutte ? bozza.filter((x) => x !== riga) : regole.staccaUna(bozza, riga));
+    const spia = (acceso, testo, alTocco, classe) => h("button", { type: "button", class: "spia" + (classe ? " " + classe : "") + (acceso ? " accesa" : ""), "aria-pressed": acceso ? "true" : "false", onclick: alTocco }, testo);
+    const gira = (insieme, id) => { if (insieme.has(id)) insieme.delete(id); else insieme.add(id); ridisegna(); };
+    function ridisegna() {
+      const r = nuova();
+      corpo.replaceChildren(h("div", {},
+        piu ? [h("div", { class: "dose" }, spia(!st.tutte, "Solo una", () => { st.tutte = false; ridisegna(); }), spia(st.tutte, "Tutte e " + riga.qta, () => { st.tutte = true; ridisegna(); }),
+          h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
+          h("p", { class: "nota" }, st.tutte ? "Le modifiche valgono per tutte e " + riga.qta + "." : "Le modifiche valgono per una sola; " + (riga.qta === 2 ? "l'altra resta com'è." : "le altre " + (riga.qta - 1) + " restano come sono."))]
+          : h("div", { class: "dose" }, h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
+        h("h4", {}, "Portata"),
+        h("div", { class: "dose" }, regole.PORTATE.map((n) => spia(st.uscita === n, n + "ª", () => { st.uscita = n; ridisegna(); }))),
+        p.baby ? [h("h4", {}, "Porzione"), h("div", { class: "dose" }, spia(!st.baby, "Intera", () => { st.baby = false; ridisegna(); }), spia(st.baby, "Baby", () => { st.baby = true; ridisegna(); }))] : null,
+        // Una lista sola: prima ciò che c'è nel piatto (arancione: un tocco lo toglie), poi ciò che si può aggiungere.
+        suoi.length || p.aggiunte.length ? [h("h4", {}, "Ingredienti"),
+          suoi.length ? h("p", { class: "nota" }, "In arancione ciò che c'è nel piatto: tocca per toglierlo." + (p.aggiunte.length ? " Sotto, ciò che si può aggiungere." : "")) : null,
+          h("div", { class: "dose ingredienti" },
+            suoi.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : ""))),
+            p.aggiunte.map((a) => spia(st.aggiunte.has(a.id), (st.aggiunte.has(a.id) ? "+ " : "") + a.nome + " " + euro(a.prezzo_listino), () => gira(st.aggiunte, a.id), "aggiunta")))] : null,
+        h("h4", {}, "Nota"), nota,
+        h("div", { class: "azioni" },
+          h("button", { type: "button", class: "primario", onclick: () => { const r2 = nuova(), altre = resto(); env.chiudiFoglio(); cambiaBozza(regole.aggiungiAllaBozza(altre, r2)); } }, "Fatto"),
+          h("button", { type: "button", class: "pericolo", onclick: () => { const altre = resto(); env.chiudiFoglio(); cambiaBozza(altre); } }, piu && !st.tutte ? "Togline una" : "Togli la riga"))));
+    }
+    ridisegna();
+    env.foglio(riga.nome + (piu ? " × " + riga.qta : ""), corpo);
+  }
+
+  async function invia(tasto) {
+    errore.textContent = "";
+    tasto.disabled = true;
+    let dati;
+    try { dati = regole.datiComanda(c, bozza, nuovoId); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
+    const mandate = bozza;
+    // La bozza si svuota PRIMA di scrivere e si rimette se la scrittura fallisce: due tocchi veloci non mandano due comande.
+    bozza = []; salvaBozza(c.id, []);
+    const ok = await env.scrivi(regole.evento("comanda_inviata", c.id, dati, chi));
+    if (!ok) { salvaBozza(c.id, mandate); }
+  }
+
+  function disegnaBozza() {
+    const totale = bozza.reduce((s, r) => s + regole.totaleRiga(r), 0);
+    const pezzi = bozza.reduce((s, r) => s + r.qta, 0);
+    const tasto = h("button", { type: "button", class: "primario grande", onclick: (ev) => invia(ev.currentTarget) }, "Invia la comanda (" + pezzi + ")");
+    const sposta = (r, n) => cambiaBozza(regole.aggiungiAllaBozza(bozza.filter((x) => x !== r), Object.assign({}, r, { uscita: n })));
+    const riga = (r) => h("li", { class: "riga riga-comanda" },
+      h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in meno", onclick: () => cambiaBozza(regole.staccaUna(bozza, r)) }, "−"),
+      h("strong", { class: "quanti" }, String(r.qta)),
+      h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in più", onclick: () => cambiaBozza(bozza.map((x) => (x === r ? Object.assign({}, x, { qta: x.qta + 1 }) : x))) }, "+"),
+      h("button", { type: "button", class: "nome-riga", onclick: () => modificaRiga(r) },
+        h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : h("span", { class: "nota" }, "tocca per cambiarla")),
+      // In quale portata esce: un tocco sposta tutta la riga. Per spostarne una sola si tocca il nome.
+      h("span", { class: "portate", role: "group", "aria-label": "Portata" }, regole.PORTATE.map((n) =>
+        h("button", { type: "button", class: "spia mini" + ((r.uscita || 1) === n ? " accesa" : ""), "aria-pressed": (r.uscita || 1) === n ? "true" : "false", onclick: () => sposta(r, n) }, n + "ª"))),
+      h("span", { class: "numero" }, euro(regole.totaleRiga(r))));
+    zonaBozza.replaceChildren(bozza.length ? h("div", { class: "bozza" },
+      h("h3", {}, "Da inviare", h("span", { class: "numero" }, euro(totale))),
+      regole.perPortata(bozza).map((g) => [h("h4", { class: "portata" }, g.nome), h("ul", { class: "lista" }, g.righe.map(riga))]),
+      errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti qui sotto per comporre la comanda."));
+  }
+
+  function disegnaPiatti() {
+    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : vendibili.filter((p) => (p.categoria || "Senza categoria") === categoriaScelta)
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
+    zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => h("button", { type: "button", class: "piatto-tasto", onclick: () => {
+      cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
+    } }, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"))) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
+    zonaCategorie.replaceChildren(...categorie.map((k) => h("button", { type: "button", class: !cerca && k === categoriaScelta ? "qui primario" : "",
+      onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, k)));
+  }
+  const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off" });
+  campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaPiatti(); });
+
+  // ----- ciò che è già partito -----
+  function togliInviata(r) {
+    const restano = r.qta - r.tolte;
+    env.conPermesso("togli_dopo", "Togliere " + r.nome + " dal tavolo " + c.tavolo, (autorizza) => {
+      let quante = 1;
+      const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo" });
+      const fai = (motivo) => {
+        if (!String(motivo || "").trim()) return;
+        env.scrivi(regole.evento("riga_tolta", c.id, { tavolo: c.tavolo, riga_id: r.id, nome: r.nome, qta: quante,
+          valeva: Math.round(regole.prezzoPorzione(r) * quante * 100) / 100, motivo: String(motivo).trim() }, chi, autorizza));
+      };
+      const scelta = h("div", { class: "dose" });
+      const disegnaScelta = () => scelta.replaceChildren(...Array.from({ length: restano }, (_, i) => i + 1).map((n) =>
+        h("button", { type: "button", class: "spia" + (n === quante ? " accesa" : ""), onclick: () => { quante = n; disegnaScelta(); } }, String(n))));
+      disegnaScelta();
+      env.foglio("Togli " + r.nome,
+        h("p", { class: "nota" }, "La comanda è già partita: la riga tolta resta nel registro col tuo nome e il motivo."),
+        restano > 1 ? [h("h4", {}, "Quante?"), scelta] : null,
+        h("h4", {}, "Perché?"),
+        h("div", { class: "azioni colonna" }, ["Errore di battitura", "Il cliente ha cambiato idea", "Piatto finito"].map((m) => h("button", { type: "button", class: "pericolo", onclick: () => fai(m) }, m))),
+        h("div", { class: "dose" }, altro, h("button", { type: "button", class: "pericolo", onclick: () => fai(altro.value) }, "Togli")));
+    });
+  }
+  const comande = [];
+  c.righe.forEach((r) => { if (!comande[r.comanda]) comande[r.comanda] = []; comande[r.comanda].push(r); });
+  const inviate = c.righe.length ? [
+    h("h3", {}, "Già inviate", h("span", { class: "numero" }, euro(c.totale))),
+    comande.map((righe, n) => (righe ? [
+      h("p", { class: "nota" }, "Comanda " + n + " · " + ora(righe[0].inviata_il) + " · " + (righe[0].inviata_da || "?")),
+      h("ul", { class: "lista" }, righe.map((r) => {
+        const restano = r.qta - r.tolte;
+        return h("li", { class: "riga riga-comanda" + (restano ? "" : " spento") },
+          h("strong", { class: "quanti" }, String(restano)),
+          h("span", { class: "nome-riga" }, h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : null,
+            (r.uscita || 1) > 1 ? h("span", { class: "bollo" }, (r.uscita || 1) + "ª portata") : null,
+            r.tolte ? h("span", { class: "bollo rifiutato" }, r.tolte === r.qta ? "tolta" : r.tolte + " tolte") : null),
+          h("span", { class: "numero" }, euro(regole.totaleRiga(r))),
+          restano ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
+      }))] : null)),
+  ] : null;
+
+  disegnaBozza();
+  disegnaPiatti();
+  return [
+    h("div", { class: "testata" },
+      h("button", { type: "button", onclick: env.torna }, "‹ Sala"),
+      h("h2", {}, "Tavolo " + c.tavolo, h("span", { class: "nota" }, " · " + c.coperti + " coperti · dalle " + ora(c.aperto_il))),
+      h("button", { type: "button", class: "leggero", onclick: env.azioniTavolo }, "Tavolo…")),
+    zonaBozza,
+    h("div", { class: "scelta-piatti" }, campoCerca, zonaCategorie, zonaPiatti),
+    inviate,
+  ];
+}

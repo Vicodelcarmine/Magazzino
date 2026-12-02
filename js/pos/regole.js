@@ -112,7 +112,81 @@ export const EVENTI = {
   conto_coperti: "Coperti cambiati",
   conto_spostato: "Conto spostato",
   conto_annullato: "Conto annullato",
+  comanda_inviata: "Comanda inviata",
+  riga_tolta: "Riga tolta dopo l'invio",
 };
+
+// ----- le righe della comanda -----
+// Una riga è «tante porzioni di un piatto, fatte così»: senza certi ingredienti, baby, con certe aggiunte,
+// con una nota per la cucina, per una certa uscita. Nel registro la riga porta con sé nome e prezzo com'erano
+// in quel momento: se domani il piatto cambia prezzo, il conto di ieri non cambia.
+const soldi = (n) => Math.round((Number(n) || 0) * 100) / 100;
+// Le portate: in che momento esce la riga (nei dati il campo si chiama «uscita»). Tre bastano.
+export const PORTATE = [1, 2, 3];
+export const NOME_PORTATA = { 1: "Prima portata", 2: "Seconda portata", 3: "Terza portata" };
+
+// Il prezzo di UNA porzione della riga: il piatto (baby = scontato come dice il ristorante) più le aggiunte,
+// che restano sempre a prezzo pieno.
+export function prezzoPorzione(riga) {
+  return soldi((Number(riga.prezzo) || 0) + (riga.aggiunte || []).reduce((s, a) => s + (Number(a.prezzo) || 0), 0));
+}
+export function totaleRiga(riga) { return soldi(prezzoPorzione(riga) * Math.max(0, (Number(riga.qta) || 0) - (Number(riga.tolte) || 0))); }
+
+// Una riga nuova per la bozza. babyPrezzo = quanto costa la baby rispetto al piatto intero (0,6 = il 40% in meno).
+export function rigaDaPiatto(piatto, opz) {
+  const o = opz || {};
+  const baby = o.baby === true;
+  const listino = Number(piatto.prezzo_listino) || 0;
+  const quota = Number(o.babyPrezzo) > 0 && Number(o.babyPrezzo) <= 1 ? Number(o.babyPrezzo) : 0.6;
+  return {
+    piatto_id: piatto.id, nome: piatto.nome, categoria: piatto.categoria || "", listino: listino,
+    prezzo: baby ? soldi(listino * quota) : soldi(listino), qta: Math.max(1, Math.round(Number(o.qta) || 1)),
+    senza: (o.senza || []).map((x) => ({ id: x.id, nome: x.nome })),
+    baby: baby,
+    aggiunte: (o.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id || a.id, nome: a.nome, prezzo: soldi(a.prezzo != null ? a.prezzo : a.prezzo_listino) })),
+    nota: pulisci(o.nota), uscita: PORTATE.indexOf(Number(o.uscita)) >= 0 ? Number(o.uscita) : 1,
+  };
+}
+// Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
+export function chiaveRiga(r) {
+  return [r.piatto_id, r.baby ? "b" : "", (r.senza || []).map((x) => x.id).sort().join(","),
+    (r.aggiunte || []).map((a) => a.piatto_id).sort().join(","), r.nota || "", r.uscita || 1].join("|");
+}
+// Stacca UNA porzione da una riga che ne ha di più, per lavorarla da sola (due Margherite, la bufala solo su una;
+// oppure una subito e una alla seconda portata). Restituisce la bozza senza quella porzione.
+export function staccaUna(bozza, riga) {
+  return (bozza || []).map((r) => (r === riga ? Object.assign({}, r, { qta: r.qta - 1 }) : r)).filter((r) => r.qta > 0);
+}
+// La bozza divisa per portata, nell'ordine in cui le righe sono state messe.
+export function perPortata(bozza) {
+  return PORTATE.map((n) => ({ portata: n, nome: NOME_PORTATA[n], righe: (bozza || []).filter((r) => (r.uscita || 1) === n) })).filter((g) => g.righe.length);
+}
+export function aggiungiAllaBozza(bozza, riga) {
+  const k = chiaveRiga(riga);
+  const gia = (bozza || []).find((r) => chiaveRiga(r) === k);
+  if (gia) return bozza.map((r) => (r === gia ? Object.assign({}, r, { qta: r.qta + riga.qta }) : r));
+  return (bozza || []).concat([riga]);
+}
+// Come una riga si legge, in breve: «BABY · SENZA mozzarella · + Bufala · nota».
+export function variantiInParole(r) {
+  const pezzi = [];
+  if (r.baby) pezzi.push("BABY");
+  (r.senza || []).forEach((x) => pezzi.push("SENZA " + x.nome));
+  (r.aggiunte || []).forEach((a) => pezzi.push("+ " + a.nome));
+  if (r.nota) pezzi.push("«" + r.nota + "»");
+  return pezzi.join(" · ");
+}
+// I dati dell'evento «comanda inviata»: le righe ripulite, ognuna con la sua identità (ids = chi le genera).
+export function datiComanda(conto, bozza, nuovoId) {
+  const righe = (bozza || []).filter((r) => r && r.piatto_id && Number(r.qta) > 0).map((r) => ({
+    id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
+    senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
+    aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, prezzo: soldi(a.prezzo) })),
+    nota: r.nota || "", uscita: r.uscita || 1,
+  }));
+  if (!righe.length) throw new Error("La comanda è vuota.");
+  return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
+}
 
 function datiDi(e) {
   if (e && typeof e.dati === "object" && e.dati) return e.dati;
@@ -121,7 +195,10 @@ function datiDi(e) {
 const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
 // L'ordine dei fatti: quando sono avvenuti (non quando sono arrivati all'archivio: senza rete arrivano dopo).
 export function inOrdine(eventi) {
-  return (eventi || []).slice().sort((a, b) => tempo(a.avvenuto_il) - tempo(b.avvenuto_il)
+  // La stessa riga del registro arrivata due volte (non dovrebbe, ma costa poco) conta una volta sola.
+  const visti = new Set();
+  const una = (eventi || []).filter((e) => { if (e.id == null) return true; if (visti.has(e.id)) return false; visti.add(e.id); return true; });
+  return una.sort((a, b) => tempo(a.avvenuto_il) - tempo(b.avvenuto_il)
     || (Number(a.seq) || Infinity) - (Number(b.seq) || Infinity) || String(a.id).localeCompare(String(b.id)));
 }
 
@@ -134,7 +211,7 @@ export function conti(eventi) {
     if (e.tipo === "conto_aperto") {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
-        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1 });
+        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0 });
       return;
     }
     const c = per.get(e.conto_id);
@@ -144,7 +221,20 @@ export function conti(eventi) {
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
     else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; }
     else if (e.tipo === "conto_annullato") { c.stato = "annullato"; c.chiuso_il = e.avvenuto_il; c.motivo = d.motivo || ""; }
+    else if (e.tipo === "comanda_inviata") {
+      c.comande += 1;
+      (Array.isArray(d.righe) ? d.righe : []).forEach((r) => {
+        if (!r || !r.id || c.righe.some((x) => x.id === r.id)) return;      // la stessa riga non entra due volte
+        c.righe.push(Object.assign({ senza: [], aggiunte: [], nota: "", uscita: 1 }, r,
+          { tolte: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "" }));
+      });
+    }
+    else if (e.tipo === "riga_tolta") {
+      const r = c.righe.find((x) => x.id === d.riga_id);
+      if (r) r.tolte = Math.min(r.qta, r.tolte + Math.max(1, Math.round(Number(d.qta) || 1)));
+    }
   });
+  per.forEach((c) => { c.totale = soldi(c.righe.reduce((s, r) => s + totaleRiga(r), 0)); });
   return per;
 }
 
@@ -175,7 +265,13 @@ export function descrivi(e) {
   if (e.tipo === "conto_aperto") return "Aperto il " + tav + " con " + (Number(d.coperti) || 0) + " coperti";
   if (e.tipo === "conto_coperti") return "Coperti del " + tav + ": da " + (d.prima == null ? "?" : d.prima) + " a " + (Number(d.coperti) || 0);
   if (e.tipo === "conto_spostato") return "Conto spostato dal tavolo " + (d.da || "?") + " al tavolo " + (d.tavolo || "?");
-  if (e.tipo === "conto_annullato") return "Annullato il conto del " + tav + (d.motivo ? ": " + d.motivo : "");
+  if (e.tipo === "conto_annullato") return "Annullato il conto del " + tav + (d.motivo ? ": " + d.motivo : "") + (d.valeva ? " (valeva " + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "");
+  if (e.tipo === "comanda_inviata") {
+    const righe = Array.isArray(d.righe) ? d.righe : [];
+    return "Comanda " + (d.numero || "") + " del " + tav + ": " + righe.map((r) => r.qta + " " + r.nome + (variantiInParole(r) ? " (" + variantiInParole(r) + ")" : "")).join(", ");
+  }
+  if (e.tipo === "riga_tolta") return "Tolto dal " + tav + " dopo l'invio: " + (Number(d.qta) || 1) + " " + (d.nome || "?")
+    + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");
   return EVENTI[e.tipo] || e.tipo;
 }
 

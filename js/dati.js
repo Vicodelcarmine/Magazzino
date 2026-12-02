@@ -184,6 +184,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
       const campo = chiave.piatto_id ? "piatto_id" : "preparazione_id";
       return (await tutta("righe_ricetta")).filter((r) => r[campo] === chiave[campo]).sort(perNascita);
     },
+    // Le righe aperte delle distinte di tutti i piatti.
+    async righeRicette() { return (await tutta("righe_ricetta")).filter((r) => r.piatto_id != null && r.valida_al == null); },
     // Le righe aperte delle ricette di tutte le preparazioni (per evitare i giri).
     async righePreparazioni() {
       return (await tutta("righe_ricetta")).filter((r) => r.piatto_id == null && r.valida_al == null);

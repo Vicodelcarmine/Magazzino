@@ -433,3 +433,30 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tavolo.doppio { border-style: dashed; }
 .voci.in-riga { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .voci.in-riga .voce { flex: 1 1 12rem; }
+/* la comanda */
+.bozza { border: 2px solid var(--accento); border-radius: var(--raggio); padding: .7rem; margin-bottom: 1rem; background: var(--carta); }
+.bozza h3, .pos-pagina main > h3 { display: flex; align-items: baseline; gap: .6rem; margin-top: .2rem; }
+.riga-comanda { display: flex; align-items: center; gap: .5rem; flex-wrap: nowrap; }
+.riga-comanda .nome-riga { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; text-align: left; background: transparent; border: 0; padding: .2rem; color: inherit; }
+.riga-comanda .varianti { color: var(--giallo); font-weight: 600; font-size: .9rem; }
+.quanti { min-width: 1.6rem; text-align: center; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.tasto-cifra.piccolo { min-height: 2.6rem; min-width: 2.6rem; font-size: 1.3rem; padding: 0 .4rem; }
+button.grande { width: 100%; min-height: 3.4rem; font-size: 1.15rem; font-weight: 700; margin-top: .6rem; }
+.scelta-piatti { display: grid; gap: .6rem; margin-bottom: 1.2rem; }
+nav.categorie { display: flex; gap: .4rem; overflow-x: auto; margin: 0; padding-bottom: .2rem; }
+nav.categorie button { white-space: nowrap; flex: 0 0 auto; }
+.griglia-piatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
+.piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
+.spia { border-radius: 99px; padding: .45rem .9rem; }
+.spia.accesa { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); font-weight: 700; }
+.foglio h4 { margin: .9rem 0 .35rem; }
+.riga-comanda .numero { flex: 0 0 auto; margin-left: 0; }
+.riga-comanda .nome-riga strong, .riga-comanda .varianti { overflow-wrap: anywhere; }
+.spia.ingrediente { background: var(--s-piatto); border-color: var(--c-piatto); color: var(--c-piatto); font-weight: 700; }
+.spia.ingrediente.accesa { background: var(--c-piatto); border-color: var(--c-piatto); color: var(--sopra-pieno); }
+.spia.ingrediente.tolto { text-decoration: line-through; opacity: .75; }
+.spia.mini { padding: .25rem .5rem; min-height: 2.2rem; font-size: .9rem; }
+.portate { display: flex; gap: .2rem; flex: 0 0 auto; }
+h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: uppercase; font-size: .85rem; letter-spacing: .04em; }
+@media (max-width: 30rem) { .riga-comanda { flex-wrap: wrap; } .riga-comanda .nome-riga { flex-basis: 50%; } }
+.corto { max-width: 5.5rem; }
