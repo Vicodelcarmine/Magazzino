@@ -7,7 +7,7 @@ import { indirizzoPulito, archivioDaFile } from "../menu.js";
 // Dove sta l'archivio del menu e qual è la sua chiave pubblica: lo dice il sito del menu (file store.js).
 export async function trovaArchivioMenu(indirizzo, prendi) {
   const base = indirizzoPulito(indirizzo);
-  if (!base) throw new Error("Prima va scritto l'indirizzo del menu (Home → Allinea col menu).");
+  if (!base) throw new Error("Prima va scritto l'indirizzo del menu: Home → Menu → tasto «Allinea col menu» in alto.");
   let r;
   try { r = await (prendi || ((u, o) => fetch(u, o)))(base + "assets/js/store.js", { cache: "no-store" }); }
   catch (e) { throw new Error("Il sito del menu non risponde (manca la rete?)."); }
