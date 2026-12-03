@@ -473,6 +473,7 @@ div.riga-scelta { border: 1px dashed var(--bordo); }
 .riga-scelta.scelta-parte .varianti, .riga-scelta.scelta-tutta .varianti, .riga-scelta.scelta-parte .nota, .riga-scelta.scelta-tutta .nota { color: inherit; }
 .pagato { opacity: .6; } .pagato s { text-decoration-thickness: 2px; }
 .riga.pagato { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: baseline; }
+.promemoria { margin: .2rem 0; font-weight: 600; color: var(--giallo); }
 .etichetta-sconto { min-width: 9.5rem; font-weight: 600; }
 .somma-incasso { display: flex; justify-content: space-between; align-items: baseline; margin: 1rem 0 0; font-size: 1.1rem; }
 .somma-incasso strong { font-size: 1.6rem; }

@@ -533,6 +533,13 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       if (!r.length) throw new ErroreDato("Il prezzo non è stato salvato: forse non hai il permesso.");
       return r[0];
     },
+    // Il collegamento col programma del menu (vedi 0032_porta_menu.sql). null = scollega.
+    async salvaPortaMenu(conf) {
+      const testo = conf ? JSON.stringify({ url: conf.url, pubblica: conf.pubblica || "", chiave: conf.chiave }) : "";
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { menu_porta: testo });
+      if (!r.length) throw new ErroreDato("Il collegamento non è stato salvato: forse non hai il permesso.");
+      return r[0];
+    },
     // Le categorie su cui valgono gli sconti del tavolo (vedi 0031_sconti.sql).
     async salvaCategorieSconto(categorie) {
       const lista = Array.from(new Set((categorie || []).map((c) => String(c || "").trim()).filter(Boolean)));

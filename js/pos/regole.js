@@ -124,6 +124,8 @@ export const EVENTI = {
   riga_sconto: "Piatto scontato o no, deciso a mano",
   riga_offerta: "Omaggio",
   riga_non_offerta: "Omaggio tolto",
+  prenotazione_abbinata: "Prenotazione abbinata al tavolo",
+  buono_usato: "Buono o premio usato",
 };
 
 // ----- le righe della comanda -----
@@ -231,7 +233,7 @@ export function conti(eventi) {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
         stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0,
-        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null });
+        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, prenotazione: null, buoni: [] });
       return;
     }
     const c = per.get(e.conto_id);
@@ -259,6 +261,8 @@ export function conti(eventi) {
       c.sconto = nuovo.percento > 0 ? nuovo : null;
     }
     else if (e.tipo === "sconto_tolto") c.sconto = null;
+    else if (e.tipo === "prenotazione_abbinata") c.prenotazione = Object.assign({}, d, { da: e.persona_nome || "", il: e.avvenuto_il });
+    else if (e.tipo === "buono_usato") { if (!c.buoni.some((b) => b.codice === d.codice)) c.buoni.push({ tipo: d.tipo, codice: d.codice, testo: d.testo || "", agente: d.agente || "", da: e.persona_nome || "", il: e.avvenuto_il }); }
     else if (e.tipo === "riga_sconto") { const r = c.righe.find((x) => x.id === d.riga_id); if (r) r.scontata = d.scontata === true; }
     else if (e.tipo === "riga_offerta") {
       const r = c.righe.find((x) => x.id === d.riga_id);
@@ -364,6 +368,19 @@ export function scontoInParole(conto) {
   const coperti = Math.max(0, Math.round(Number(conto.coperti) || 0));
   return s.etichetta + (s.persone > 0 && coperti > s.persone ? " · per " + s.persone + " su " + coperti : "");
 }
+// Ciò che il personale deve ricordare su questo tavolo: chi sono, cosa gli spetta, quali buoni sono stati usati.
+export function promemoria(conto) {
+  const out = [], p = conto && conto.prenotazione;
+  if (p) {
+    out.push("📅 " + [p.ora, p.nome, p.persone ? p.persone + (p.persone === 1 ? " persona" : " persone") : ""].filter(Boolean).join(" · ")
+      + (p.tipo === "thefork" ? " · TheFork" + (p.sconto > 0 ? " −" + p.sconto + "%" : "") : ""));
+    if (p.benvenuto > 0) out.push("🥂 Da servire: prosecco di benvenuto per " + p.benvenuto);
+    if (p.regalo && !(conto.buoni || []).some((b) => b.codice === p.regalo.codice)) out.push("Ha un regalo da usare: " + p.regalo.testo);
+  }
+  ((conto && conto.buoni) || []).forEach((b) => out.push("🎟 Usato: " + (b.testo || b.codice) + (b.agente ? " (agente " + b.agente + ")" : "")));
+  return out;
+}
+
 // Lo sconto pronto da scrivere nel registro. Quello di TheFork prevale: se c'è, un altro non si mette.
 export function datiSconto(conto, motivo, percento, persone) {
   const p = Math.round(Number(percento) * 100) / 100;
@@ -568,6 +585,8 @@ export function descrivi(e) {
   }
   if (e.tipo === "preconto_stampato") return "Preconto del " + tav + (d.totale ? ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " €" : "");
   if (e.tipo === "sconto_messo") return "Sconto sul " + tav + ": " + (d.etichetta || "?") + (Number(d.persone) > 0 ? " per " + d.persone + " persone" : "");
+  if (e.tipo === "prenotazione_abbinata") return "Prenotazione sul " + tav + ": " + [d.ora, d.nome, d.persone ? d.persone + " persone" : ""].filter(Boolean).join(" · ") + (d.tipo === "thefork" ? " (TheFork)" : "");
+  if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");
   if (e.tipo === "riga_sconto") return (d.scontata ? "Scontato a mano" : "Tolto dallo sconto a mano") + " sul " + tav + ": " + (d.nome || "?");
   if (e.tipo === "riga_offerta") return "Omaggio sul " + tav + ": " + (Number(d.qta) || 1) + " " + (d.nome || "?") + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");

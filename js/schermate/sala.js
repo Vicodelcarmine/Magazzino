@@ -3,6 +3,7 @@
 import { h, vuoto, modulo, campo, spunta, suggerimenti } from "../dom.js";
 import { PERMESSI, PERMESSI_DI_SERIE, permessiDi, scontabiliDi, categoriaScontabile } from "../pos/regole.js";
 import { categorie } from "../codici.js";
+import { trovaArchivioMenu, leggiPorta, creaPorta } from "../pos/porta-menu.js";
 import { euro } from "../numeri.js";
 
 const vero = (x) => x === true || x === 1;
@@ -52,6 +53,24 @@ export async function sala(ctx, ridisegna) {
           const r = await ctx.dati.salvaCategorieSconto(lista);
           ctx.ristorante.sconto_categorie = r.sconto_categorie; fattoOra = "Categorie degli sconti salvate."; ridisegna();
         })),
+    h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, "Prenotazioni e buoni dal menu"), h("span", { class: "bollo " + (leggiPorta(ctx.ristorante) ? "attivo" : "") }, leggiPorta(ctx.ristorante) ? "collegato" : "non collegato")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Con questo collegamento la cassa vede le prenotazioni di oggi (nostre e di TheFork), le segna «arrivati», legge e usa i buoni degli agenti e i premi del Club. Serve la «chiave della cassa», che si crea nell'archivio del menu. Sui tablet arrivano nome, ora e numero di persone: mai telefoni."),
+      modulo([campo("Chiave della cassa", h("input", { name: "chiave", type: "password", autocomplete: "off", placeholder: leggiPorta(ctx.ristorante) ? "già scritta: riscrivila solo per cambiarla" : "incollala qui" }),
+        "La chiave resta in questo archivio; qui non viene più mostrata.")], leggiPorta(ctx.ristorante) ? "Cambia la chiave" : "Collega",
+        async (d) => {
+          const chiave = String(d.chiave || "").trim();
+          if (chiave.length < 32) throw new Error("Incolla la chiave della cassa per intero.");
+          const arch = await trovaArchivioMenu(ctx.ristorante.menu_indirizzo);
+          const conf = { url: arch.url, pubblica: arch.chiave, chiave: chiave };
+          const oggi = await creaPorta(conf).giorno();   // prima di salvare si prova: una chiave sbagliata non si salva
+          const r = await ctx.dati.salvaPortaMenu(conf);
+          ctx.ristorante.menu_porta = r.menu_porta;
+          fattoOra = "Collegato col menu: oggi " + oggi.lista.length + (oggi.lista.length === 1 ? " prenotazione." : " prenotazioni.");
+          ridisegna();
+        }),
+      leggiPorta(ctx.ristorante) ? h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "leggero", onclick: async () => {
+        const r = await ctx.dati.salvaPortaMenu(null); ctx.ristorante.menu_porta = r.menu_porta; fattoOra = "Collegamento col menu tolto."; ridisegna(); } }, "Scollega")) : null),
     h("details", Object.assign({ class: "tasto-scheda" }, tavoli.length ? {} : { open: "" }),
       h("summary", {}, "＋ Aggiungi tavoli"),
       modulo([

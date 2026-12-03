@@ -15,6 +15,7 @@ import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
 import { vistaConto, leggiBozza } from "./comanda.js";
 import { euro } from "../numeri.js";
+import * as portaMenu from "./porta-menu.js";
 import * as stampa from "./stampa.js";
 
 const radice = document.getElementById("app");
@@ -383,7 +384,10 @@ function elencoPagamenti(c) {
 const SCONTI_PRONTI = [["thefork", [50, 30]], ["regalo", [50, 30, 20, 10]], ["buono", [20, 15, 10]], ["club", [20, 15, 10]]];
 function foglioSconto(c, opz) {
   const apri = (autorizza) => {
-    let motivo = c.sconto ? c.sconto.motivo : null, percento = c.sconto ? c.sconto.percento : null, persone = c.sconto ? c.sconto.persone : 0;
+    // proposta: lo sconto letto da un buono o da un regalo ({ motivo, percento, persone, testo }): arriva già scelto, si conferma.
+    const proposta = opz && opz.proposta;
+    let motivo = proposta ? proposta.motivo : (c.sconto ? c.sconto.motivo : null), percento = proposta ? proposta.percento : (c.sconto ? c.sconto.percento : null),
+      persone = proposta ? proposta.persone || 0 : (c.sconto ? c.sconto.persone : 0);
     const altra = h("input", { type: "text", inputmode: "decimal", placeholder: "altra %", class: "corto", "aria-label": "Altra percentuale" });
     const errore = h("p", { class: "errore", role: "alert" });
     const corpo = h("div", {});
@@ -414,7 +418,10 @@ function foglioSconto(c, opz) {
       corpo.replaceChildren(h("div", {},
         opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
         c.sconto ? h("ul", { class: "voci" }, h("li", { class: "voce" }, h("span", {}, "Adesso: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto)))) : null,
+        proposta ? h("div", { class: "scheda" }, h("p", {}, h("strong", {}, "Sconto proposto: " + regole.MOTIVI_SCONTO[proposta.motivo] + " " + proposta.percento + "%")),
+          h("p", { class: "nota" }, "Dal premio: «" + proposta.testo + "». Leggi le condizioni (fino a quante persone, cosa è escluso) e correggi qui sotto se serve, poi conferma.")) : null,
         h("h4", {}, "Che sconto è?"),
+        motivo && percento && !SCONTI_PRONTI.some(([m, pp]) => m === motivo && pp.indexOf(percento) >= 0) ? h("p", { class: "nota" }, "Scelto: " + regole.MOTIVI_SCONTO[motivo] + " " + percento + "%") : null,
         SCONTI_PRONTI.map(([m, percentuali]) => h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, regole.MOTIVI_SCONTO[m]),
           percentuali.map((p) => h("button", { type: "button", class: "spia" + (motivo === m && percento === p && !altra.value ? " accesa" : ""), onclick: () => { motivo = m; percento = p; altra.value = ""; ridisegna(); } }, p + "%")))),
         h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, "Altro"), altra),
@@ -436,6 +443,105 @@ function foglioSconto(c, opz) {
   };
   if (opz && opz.autorizzato) return apri(opz.autorizza || null);
   conPermesso("abbina", "Mettere uno sconto sul tavolo " + c.tavolo, apri);
+}
+
+// ----- prenotazione e buono sul tavolo (collegamento col programma del menu: vedi porta-menu.js) -----
+// Mette uno sconto senza passare dalla finestra: serve quando lo sconto è un numero certo (TheFork).
+function eventoSconto(c, motivo, percento, persone, autorizza) {
+  try { return regole.evento("sconto_messo", c.id, regole.datiSconto(c, motivo, percento, persone), chi, autorizza); } catch (e) { return null; }
+}
+function foglioPrenotazione(c, opz) {
+  const conf = portaMenu.leggiPorta(ctx.ristorante);
+  if (!conf) return;
+  const apri = async (autorizza) => {
+    const porta = portaMenu.creaPorta(conf);
+    const corpo = h("div", {}, h("p", { class: "nota" }, "Leggo le prenotazioni di oggi…"));
+    foglio("Prenotazione o buono · tavolo " + c.tavolo, corpo);
+    const codice = h("input", { type: "text", autocomplete: "off", autocapitalize: "characters", maxlength: "9", class: "codice-collega", placeholder: "CODICE", "aria-label": "Codice del buono o del premio" });
+    const errore = h("p", { class: "errore", role: "alert" });
+    const cerca = () => { errore.textContent = ""; if (!portaMenu.tipoDiCodice(codice.value)) { errore.textContent = "Il codice è di 6 caratteri (buono di un agente) o di 7 (premio del Club)."; return; } foglioBuono(c, codice.value, autorizza); };
+    const parteBuono = [h("h4", {}, "Ha un buono o un premio?"),
+      h("form", { class: "dose", onsubmit: (ev) => { ev.preventDefault(); cerca(); } }, codice, h("button", { type: "submit" }, "Cerca")), errore];
+    let giorno = null, guasto2 = "";
+    try { giorno = await porta.giorno(); } catch (e) { guasto2 = e.message || "Non riesco a leggere le prenotazioni."; }
+    if (foglioAperto == null || !corpo.isConnected) return;   // nel frattempo la finestra è stata chiusa
+    // Le prenotazioni già abbinate a un altro tavolo aperto: si vedono, con scritto dove.
+    const altrove = new Map();
+    regole.conti(await ctx.dati.eventiCassa()).forEach((k) => { if (k.stato === "aperto" && k.id !== c.id && k.prenotazione) altrove.set(k.prenotazione.tipo + "|" + k.prenotazione.id, k.tavolo); });
+    async function abbina(v) {
+      const eventi = [regole.evento("prenotazione_abbinata", c.id, portaMenu.datiAbbinamento(c, v), chi, autorizza)];
+      // TheFork è uno sconto certo, a numero: va sul conto da solo, per le persone prenotate.
+      const sc = v.tipo === "thefork" && v.sconto > 0 ? eventoSconto(c, "thefork", v.sconto, v.persone, autorizza) : null;
+      if (sc) eventi.push(sc);
+      for (const ev of eventi.slice(0, -1)) { try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { avviso = e.message || "Non salvato."; } }
+      const ok = await scrivi(eventi[eventi.length - 1]);
+      if (!ok) return;
+      // «Arrivati» nel pannello delle prenotazioni: se non riesce (rete), il tavolo resta abbinato lo stesso.
+      if (v.stato !== "arrivati") porta.arrivo(v.tipo, v.id).catch(() => { avviso = "Tavolo abbinato, ma non sono riuscito a segnare «arrivati» nel pannello delle prenotazioni."; disegna(); });
+      // Se la prenotazione porta un regalo, si passa subito a quello.
+      if (v.regalo && !v.regalo.usato) { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioBuono(f, v.regalo.codice, autorizza); }
+    }
+    const mio = c.prenotazione ? c.prenotazione.tipo + "|" + c.prenotazione.id : null;
+    corpo.replaceChildren(h("div", {},
+      opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
+      regole.promemoria(c).map((riga) => h("p", { class: "nota promemoria" }, riga)),
+      h("h4", {}, "Prenotazioni di oggi"),
+      guasto2 ? h("p", { class: "errore", role: "alert" }, guasto2 + " Lo sconto si può sempre mettere a mano dal tasto Sconto.") : null,
+      giorno && !giorno.lista.length ? h("p", { class: "nota" }, "Oggi non risultano prenotazioni.") : null,
+      giorno ? h("div", { class: "scelte" }, giorno.lista.map((v) => {
+        const chiave = v.tipo + "|" + v.id, dove = altrove.get(chiave), questa = chiave === mio;
+        return h("button", { type: "button", class: "riga-scelta" + (questa ? " scelta-tutta" : ""), disabled: !!dove, onclick: () => (questa ? chiudiFoglio() : abbina(v)) },
+          h("span", { class: "nome-riga" }, h("strong", {}, portaMenu.rigaPrenotazione(v)),
+            h("span", { class: "nota" }, portaMenu.segniDi(v).concat(dove ? ["già al tavolo " + dove] : [], questa ? ["è questo tavolo"] : []).join(" · "))));
+      })) : null,
+      parteBuono));
+  };
+  if (opz && opz.autorizzato) return apri(opz.autorizza || null);
+  conPermesso("abbina", "Abbinare una prenotazione o un buono al tavolo " + c.tavolo, apri);
+}
+// Un buono di un agente o un premio del Club: lo si legge, e se vale lo si usa SUBITO (come dal pannello di sempre).
+async function foglioBuono(c, codice, autorizza) {
+  const conf = portaMenu.leggiPorta(ctx.ristorante);
+  if (!conf) return;
+  const porta = portaMenu.creaPorta(conf), cod = portaMenu.pulisciCodice(codice);
+  const corpo = h("div", {}, h("p", { class: "nota" }, "Cerco " + cod + "…"));
+  foglio("Buono " + cod + " · tavolo " + c.tavolo, corpo);
+  let b = null;
+  try { b = await porta.buono(cod); } catch (e) { corpo.replaceChildren(h("p", { class: "errore", role: "alert" }, e.message || "Non trovato."),
+    h("div", { class: "azioni" }, h("button", { type: "button", onclick: () => foglioPrenotazione(c, { autorizzato: true, autorizza: autorizza }) }, "‹ Indietro"))); return; }
+  const testo = portaMenu.testoPremio(b.premio), percento = portaMenu.percentoDa(testo);
+  const vale = b.tipo === "buono" ? b.stato === "attivo" : b.stato === "valido";
+  const STATI = { attivo: "valido", valido: "valido", riscattato: "già usato", usato: "già usato", scaduto: "scaduto", presto: "non vale ancora", oggi_no: "oggi non vale" };
+  const errore = h("p", { class: "errore", role: "alert" });
+  const giaQui = c.buoni.some((x) => x.codice === b.codice);
+  async function usa(tasto) {
+    tasto.disabled = true; errore.textContent = "";
+    try { await porta.usa(cod, Math.max(1, c.coperti)); }
+    catch (e) { errore.textContent = e.message || "Non riuscito."; tasto.disabled = false; return; }
+    const ok = await scrivi(regole.evento("buono_usato", c.id, { tavolo: c.tavolo, tipo: b.tipo, codice: b.codice, testo: testo, agente: b.agente || "" }, chi, autorizza));
+    if (!ok) return;
+    // Se il premio è uno sconto, lo si propone già compilato; se è un omaggio resta il promemoria sul conto.
+    if (percento) {
+      const f = await contoFresco(c.id);
+      if (f && f.stato === "aperto") foglioSconto(f, { autorizzato: true, autorizza: autorizza,
+        proposta: { motivo: b.tipo === "buono" ? "buono" : (b.genere === "regalo" ? "regalo" : "club"), percento: percento, persone: f.prenotazione ? f.prenotazione.persone : 0, testo: testo } });
+    }
+  }
+  corpo.replaceChildren(h("div", {},
+    h("ul", { class: "voci" },
+      h("li", { class: "voce" }, h("span", {}, b.tipo === "buono" ? "Buono di un agente" : "Premio del Club"), h("strong", {}, STATI[b.stato] || b.stato)),
+      b.agente ? h("li", { class: "voce" }, h("span", {}, "Agente"), h("strong", {}, b.agente)) : null,
+      b.cliente ? h("li", { class: "voce" }, h("span", {}, "Cliente"), h("strong", {}, b.cliente)) : null,
+      Number(b.persone) > 0 ? h("li", { class: "voce" }, h("span", {}, "Vale per"), h("strong", {}, b.persone + (Number(b.persone) === 1 ? " persona" : " persone"))) : null),
+    h("div", { class: "scheda" }, h("p", {}, h("strong", {}, testo || "Premio senza descrizione")),
+      percento ? h("p", { class: "nota" }, "È uno sconto del " + percento + "%: dopo «Usa» ti propongo di metterlo sul conto.") : h("p", { class: "nota" }, "È un omaggio: resta scritto sul conto come promemoria, e lo offri con «Offri».")),
+    percento && c.sconto && c.sconto.motivo === "thefork" ? h("p", { class: "nota avviso" }, "Attenzione: su questo tavolo c'è già lo sconto di TheFork, che prevale. Se lo usi, il buono risulta usato ma il suo sconto non si potrà mettere.") : null,
+    b.soloPrenotati && !b.prenotato ? h("p", { class: "nota avviso" }, "Questo regalo vale solo con una prenotazione dal sito per stasera, che non risulta.") : null,
+    giaQui ? h("p", { class: "nota" }, "Già usato su questo tavolo.") : null,
+    errore,
+    vale && !giaQui ? h("button", { type: "button", class: "primario grande", onclick: (ev) => usa(ev.currentTarget) }, "Usa su questo tavolo (" + Math.max(1, c.coperti) + (Math.max(1, c.coperti) === 1 ? " persona)" : " persone)")) : null,
+    vale ? h("p", { class: "nota" }, "Viene segnato come usato nel programma del menu, subito. Per annullarlo si usa il pannello di sempre.") : h("p", { class: "nota" }, "Non si può usare: " + (STATI[b.stato] || b.stato) + "."),
+    h("div", { class: "azioni" }, h("button", { type: "button", onclick: () => foglioPrenotazione(c, { autorizzato: true, autorizza: autorizza }) }, "‹ Indietro"))));
 }
 
 // ----- omaggi: si decide al conto cosa offrire, fra ciò che è stato ordinato -----
@@ -628,11 +734,13 @@ function azioniConto(c) {
     vociConto(c, true),
     regole.prezzoCoperto(ctx.ristorante) ? null : h("p", { class: "nota avviso" }, "Il coperto non ha ancora un prezzo, quindi non va sul conto. Lo scrive il titolare dal magazzino: Sala → Coperto."),
     c.divisione ? h("p", { class: "nota" }, "Diviso alla romana in " + c.divisione.quote + ".") : null,
+    regole.promemoria(c).map((riga) => h("p", { class: "nota promemoria" }, riga)),
     elencoPagamenti(c),
     c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto ? "％ Cambia lo sconto" : "％ Sconto"),
-      h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri")),
+      h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri"),
+      portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) }, c.prenotazione ? "📅 Prenotazione / buono ✓" : "📅 Prenotazione / buono") : null),
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
       h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c) }, c.pagamenti.length ? "💶 Incassa il resto" : "💶 Incassa e chiudi")));
