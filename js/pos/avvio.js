@@ -217,8 +217,21 @@ function tastierino(titolo, sotto, alCodice, annulla) {
   return nodo;
 }
 
+// Le impostazioni del ristorante (per esempio il prezzo del coperto) si rileggono ogni volta che la cassa torna
+// al tastierino: così un prezzo cambiato dal magazzino arriva senza dover chiudere e riaprire la cassa.
+async function rinfrescaRistorante() {
+  if (!ctx) return;
+  const mio = ctx;
+  try {
+    const letti = mio.dispositivo ? await collegato.leggi("ristoranti") : await archivio.leggi("ristoranti", { id: mio.ristorante.id });
+    const fresco = (letti || []).find((r) => r.id === mio.ristorante.id);
+    if (fresco && ctx === mio) { Object.assign(mio.ristorante, fresco); if (mio.dispositivo) collegato.ricordaRistorante(mio.ristorante); }
+  } catch (e) { if (e && e.tipo === "sessione") guasto(e); }   // senza rete resta ciò che si sapeva
+}
+
 async function blocca() {
   chi = null; chiudiFoglio(); vista = "sala";
+  rinfrescaRistorante();
   let persone = [];
   try { persone = await ctx.dati.personale(); } catch (e) { return guasto(e); }
   const vivi = persone.filter((p) => p.attivo !== false && p.attivo !== 0);
@@ -312,7 +325,9 @@ function vociConto(c, toccabile) {
   const coperto = [h("span", {}, "Coperto: " + k.coperti + " × " + euro(k.copertoPrezzo), toccabile ? h("span", { class: "nota" }, " · tocca per cambiare") : null), h("strong", {}, euro(k.coperto))];
   return h("ul", { class: "voci" },
     h("li", { class: "voce" }, h("span", {}, "Piatti e bevande"), h("strong", {}, euro(k.piatti))),
-    !k.copertoPrezzo ? null : (toccabile
+    // Senza un prezzo il coperto non può andare sul conto: lo si dice, invece di tacere (i coperti si contano lo stesso).
+    !k.copertoPrezzo ? (toccabile ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", onclick: () => cambiaCoperti(c) },
+      h("span", {}, "Coperti: " + k.coperti, h("span", { class: "nota" }, " · tocca per cambiare")), h("strong", { class: "nota" }, "coperto senza prezzo"))) : null) : (toccabile
       ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", "aria-label": "Cambia i coperti: ora " + k.coperti, onclick: () => cambiaCoperti(c) }, coperto))
       : h("li", { class: "voce" }, coperto)),
     h("li", { class: "voce totale" }, h("span", {}, "Totale"), h("strong", {}, euro(k.totale))));
@@ -371,6 +386,7 @@ function azioniConto(c) {
   return h("div", { class: "scheda conto-cifre" },
     h("h3", {}, "Conto"),
     vociConto(c, true),
+    regole.prezzoCoperto(ctx.ristorante) ? null : h("p", { class: "nota avviso" }, "Il coperto non ha ancora un prezzo, quindi non va sul conto. Lo scrive il titolare dal magazzino: Sala → Coperto."),
     c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
