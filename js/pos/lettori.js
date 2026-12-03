@@ -33,6 +33,37 @@ export function richiesta(l, conto, pagamento) {
   return { lettore_id: l.id, lettore: l.nome, tipo: l.tipo, importo: pagamento.importo, descrizione: "Tavolo " + conto.tavolo, conto_id: conto.id,
     dati: JSON.stringify({ pagamento: pagamento }) };
 }
+// Abbinare di nuovo un lettore: non è un pagamento, ma viaggia nella stessa coda (tipo «abbina», il codice nella
+// descrizione) perché è la centralina, che ha la chiave del servizio, a farlo. L'importo di un centesimo è solo
+// perché la coda non accetta zero: non viene mandato a nessun lettore.
+export function richiestaAbbinamento(l, codice) {
+  if (!automatico(l)) throw new Error("Questo lettore non si abbina: l'importo si digita a mano.");
+  const pulito = String(codice || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (pulito.length < 6 || pulito.length > 12) throw new Error("Scrivi il codice che compare sul lettore (lettere e numeri, di solito 8 o 9).");
+  return { lettore_id: l.id, lettore: l.nome, tipo: "abbina", importo: 0.01, descrizione: pulito, conto_id: null, dati: "{}" };
+}
+// L'incasso veloce: un importo battuto sul tastierino e mandato al lettore senza aprire un tavolo. Serve finché la
+// cassa nuova non è quella vera (il conto si fa altrove): nel registro resta scritto, ma FUORI dal totale di giornata.
+// centesimi = ciò che si è battuto (4750 = 47,50 €).
+export const VELOCE_MASSIMO = 5000;
+export function richiestaVeloce(l, centesimi) {
+  if (!automatico(l)) throw new Error("Su questo lettore l'importo si digita a mano.");
+  const n = Math.round(Number(centesimi) || 0);
+  if (n < 1) throw new Error("Scrivi l'importo.");
+  if (n > VELOCE_MASSIMO * 100) throw new Error("Importo troppo alto: al massimo " + VELOCE_MASSIMO + " € per volta.");
+  return { lettore_id: l.id, lettore: l.nome, tipo: l.tipo, importo: n / 100, descrizione: "Incasso veloce", conto_id: null, dati: JSON.stringify({ veloce: true }) };
+}
+export const veloce = (riga) => !!riga && !riga.conto_id && riga.tipo !== "abbina" && datiDi(riga).veloce === true;
+// Ciò che va scritto nel registro quando il lettore dice «pagato».
+export const datiVeloce = (riga) => ({ importo: Math.round(Number(riga.importo) * 100) / 100, lettore: riga.lettore || "", pagamento_id: riga.id });
+// Gli incassi veloci che il lettore ha preso ma che nel registro non ci sono (la finestra è stata chiusa prima, o il
+// tablet si è spento): vanno scritti. scritti = le identità delle righe di registro che ci sono già. Solo le ultime
+// 24 ore: più indietro non si va a cercare.
+export function velociDaRegistrare(coda, scritti, adesso) {
+  const gia = scritti instanceof Set ? scritti : new Set(scritti || []), limite = (adesso || Date.now()) - 24 * 3600 * 1000;
+  return (coda || []).filter((p) => veloce(p) && p.stato === "pagato" && !gia.has(p.id) && !(Date.parse(p.creato_il) < limite));
+}
+export const abbinamento = (riga) => !!riga && riga.tipo === "abbina";
 export function datiDi(riga) { try { return JSON.parse((riga && riga.dati) || "{}") || {}; } catch (e) { return {}; } }
 export const FINITO = ["pagato", "rifiutato", "errore"];
 export const IN_PAROLE = { da_inviare: "Mando l'importo al lettore…", sul_lettore: "L'importo è sul lettore: avvicina o inserisci la carta",

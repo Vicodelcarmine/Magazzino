@@ -131,6 +131,7 @@ export const EVENTI = {
   cassa_movimento: "Soldi tolti o messi nel cassetto",
   cassa_chiusa: "Chiusura di giornata",
   incasso_annullato: "Incasso annullato: tavolo riaperto",
+  incasso_veloce: "Incasso veloce senza tavolo",
 };
 
 // ----- le righe della comanda -----
@@ -656,6 +657,7 @@ export function descrivi(e) {
   if (e.tipo === "cassa_movimento") return (d.verso === "versamento" ? "Messi nel cassetto " : "Tolti dal cassetto ") + euroTesto(d.importo) + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "cassa_chiusa") return "Chiusura di giornata" + (d.automatica ? " AUTOMATICA (contanti non verificati)" : "") + ": incasso " + euroTesto(d.totale)
     + (d.automatica ? "" : ", contanti contati " + euroTesto(d.contati) + (Math.abs(Number(d.differenza) || 0) >= 0.01 ? " (differenza " + (d.differenza > 0 ? "+" : "−") + euroTesto(Math.abs(d.differenza)) + ")" : " (tornano)"));
+  if (e.tipo === "incasso_veloce") return "Incasso veloce senza tavolo: " + euroTesto(d.importo) + (d.lettore ? " sul lettore " + d.lettore : "") + " (fuori dal totale)";
   if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");

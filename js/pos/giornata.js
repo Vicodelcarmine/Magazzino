@@ -42,7 +42,9 @@ export function inCorso(eventi) {
 export function riepilogo(eventi, da, a) {
   const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
   const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0,
-    annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 } };
+    annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 },
+    // incassi veloci senza tavolo: si contano a parte e NON entrano nel totale (il conto di quei soldi si fa altrove)
+    veloci: { quanti: 0, valore: 0, perLettore: {} } };
   regole.conti(eventi).forEach((c) => {
     if (c.stato !== "incassato" || !dentro(c.chiuso_il)) return;
     const i = c.incasso || {};
@@ -64,6 +66,10 @@ export function riepilogo(eventi, da, a) {
     const d = datiDi(e);
     if (e.tipo === "conto_annullato") { out.annullati.quanti += 1; out.annullati.valore = soldi(out.annullati.valore + (d.valeva || 0)); }
     if (e.tipo === "incasso_annullato") { out.incassiAnnullati.quanti += 1; out.incassiAnnullati.valore = soldi(out.incassiAnnullati.valore + (d.totale || 0)); }
+    if (e.tipo === "incasso_veloce") {
+      const quanto = soldi(d.importo || 0), l = d.lettore || "non indicato";
+      out.veloci.quanti += 1; out.veloci.valore = soldi(out.veloci.valore + quanto); out.veloci.perLettore[l] = soldi((out.veloci.perLettore[l] || 0) + quanto);
+    }
     if (e.tipo === "riga_tolta") { out.tolte.quante += Math.max(1, Math.round(Number(d.qta) || 1)); out.tolte.valore = soldi(out.tolte.valore + (d.valeva || 0)); }
   });
   return out;

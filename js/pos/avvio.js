@@ -833,6 +833,110 @@ function attendiLettore(contoId, pagamentoId, autorizza) {
   guarda();
   attesaLettore = setInterval(guarda, 2000);
 }
+// ----- incasso veloce: un importo sul tastierino, mandato al lettore senza aprire un tavolo (vedi lettori.js) -----
+// Resta nel registro («incasso_veloce») ma fuori dal totale di giornata: serve finché il conto si fa ancora altrove.
+async function foglioVeloce(autorizza, partenza) {
+  let lettori = [];
+  try { lettori = regoleLettori.attivi(await ctx.dati.lettori()).filter(regoleLettori.automatico); } catch (e) { lettori = []; }
+  if (!lettori.length) {
+    return foglio("Incasso veloce", h("p", { class: "nota avviso" }, "Non c'è un lettore che riceve l'importo da solo. Si prepara dal magazzino, alla pagina Lettori."),
+      h("div", { class: "azioni" }, h("button", { type: "button", onclick: chiudiFoglio }, "Chiudi")));
+  }
+  let cent = Math.max(0, Math.round(Number(partenza) || 0)), scelto = lettori[0], occupato = false;
+  const cifra = h("p", { class: "somma-veloce", "aria-live": "polite" }), errore = h("p", { class: "errore", role: "alert" });
+  const manda = h("button", { type: "button", class: "primario grande" });
+  const quali = h("div", { class: "azioni" });
+  const segna = () => {
+    cifra.textContent = euro(cent / 100);
+    manda.textContent = cent ? "Manda " + euro(cent / 100) + " al lettore" + (lettori.length > 1 ? " " + scelto.nome : "") : "Scrivi l'importo";
+    manda.disabled = !cent || occupato;
+    quali.replaceChildren(...(lettori.length > 1 ? lettori.map((l) => h("button", { type: "button", class: l.id === scelto.id ? "primario" : "", onclick: () => { scelto = l; segna(); } }, l.nome)) : []));
+  };
+  const premi = (c) => {
+    if (occupato) return;
+    errore.textContent = "";
+    const nuovo = c === "⌫" ? Math.floor(cent / 10) : c === "00" ? cent * 100 : cent * 10 + Number(c);
+    if (nuovo <= regoleLettori.VELOCE_MASSIMO * 100) cent = nuovo;
+    segna();
+  };
+  manda.onclick = async () => {
+    if (occupato || !cent) return;
+    occupato = true; segna();
+    try {
+      const riga = await ctx.dati.chiediPagamento(regoleLettori.richiestaVeloce(scelto, cent));
+      attendiVeloce(riga.id, autorizza);
+    } catch (e) {
+      occupato = false; segna();
+      errore.textContent = e && e.tipo === "rete" ? "Senza rete l'importo non può arrivare al lettore." : (e && e.message) || "Non partito.";
+    }
+  };
+  const nodo = h("div", { class: "tastierino-scheda" },
+    h("p", { class: "nota" }, "Senza aprire un tavolo: l'importo va al lettore e basta. Resta scritto nel registro, fuori dal totale della giornata."),
+    cifra, errore,
+    h("div", { class: "tastierino" }, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"].map((c) => h("button", { type: "button", class: "tasto-cifra", onclick: () => premi(c) }, c))),
+    quali, h("div", { class: "azioni colonna" }, manda));
+  nodo.tabIndex = -1;
+  nodo.addEventListener("keydown", (ev) => { if (/^\d$/.test(ev.key)) premi(ev.key); else if (ev.key === "Backspace") premi("⌫"); else if (ev.key === "Enter") manda.onclick(); });
+  segna();
+  foglio("Incasso veloce", nodo);
+  setTimeout(() => nodo.focus(), 0);
+}
+// Scrive nel registro un incasso veloce che il lettore ha già preso. L'identità è quella della richiesta: scritto due
+// volte (da due tablet, o dalla finestra e poi dall'avviso) resta una riga sola.
+async function registraVeloce(riga, autorizza) {
+  const ev = Object.assign(regole.evento("incasso_veloce", null, regoleLettori.datiVeloce(riga), chi, autorizza), { id: riga.id });
+  try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { if (!(e && e.tipo === "doppione")) throw e; }
+}
+function attendiVeloce(pagamentoId, autorizza) {
+  clearInterval(attesaLettore);
+  const stato = h("p", { class: "somma-incasso" }), sotto = h("div", {});
+  foglio("Incasso veloce", stato, sotto);
+  const mioFoglio = foglioAperto;
+  const ferma = () => { clearInterval(attesaLettore); attesaLettore = null; };
+  let occupato = false;
+  async function guarda() {
+    if (foglioAperto !== mioFoglio) return ferma();
+    if (occupato) return;
+    occupato = true;
+    try {
+      const riga = (await ctx.dati.pagamenti(true)).find((p) => p.id === pagamentoId);
+      if (!riga || foglioAperto !== mioFoglio) return;
+      stato.replaceChildren(h("span", {}, riga.lettore + " · " + (regoleLettori.IN_PAROLE[riga.stato] || riga.stato)), h("strong", {}, euro(riga.importo)));
+      const tasti = (...primi) => h("div", { class: "azioni colonna" }, primi, h("button", { type: "button", onclick: () => { chiudiFoglio(); disegna(); } }, "Chiudi"));
+      if (riga.stato === "pagato") {
+        ferma();
+        let scritto = true;
+        try { await registraVeloce(riga, autorizza); } catch (e) { scritto = false; }
+        sotto.replaceChildren(...[h("p", { class: "esito-buono" }, "✓ Pagato " + euro(riga.importo)),
+          scritto ? null : h("p", { class: "nota avviso" }, "I soldi sono stati presi, ma non sono riuscito a scriverlo nel registro: lo ritrovi in sala, con il tasto per scriverlo."),
+          tasti(h("button", { type: "button", class: "primario", onclick: () => foglioVeloce(autorizza) }, "Un altro incasso"))].filter(Boolean));
+        return;
+      }
+      if (riga.stato === "rifiutato" || riga.stato === "errore") {
+        ferma();
+        sotto.replaceChildren(h("p", { class: "errore", role: "alert" }, riga.esito || "Il pagamento non è andato a buon fine."),
+          tasti(h("button", { type: "button", class: "primario", onclick: () => foglioVeloce(autorizza, Math.round(Number(riga.importo) * 100)) }, "Riprova con " + euro(riga.importo))));
+        return;
+      }
+      sotto.replaceChildren(h("p", { class: "nota" }, "Se il cliente ci ripensa, annulla dal lettore (tasto rosso): qui compare «non pagato»."),
+        h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => { ferma(); chiudiFoglio(); disegna(); } }, "Chiudi questa finestra e continua a lavorare")),
+        h("p", { class: "nota" }, "Il pagamento va avanti lo stesso: lo ritrovi in sala, in alto."));
+    } catch (e) { /* un giro a vuoto: si riprova */ } finally { occupato = false; }
+  }
+  guarda();
+  attesaLettore = setInterval(guarda, 2000);
+}
+// In sala: gli incassi veloci ancora sul lettore, e quelli presi dal lettore ma non ancora scritti nel registro.
+function avvisiVeloci(coda, eventi) {
+  const veloci = (coda || []).filter(regoleLettori.veloce);
+  if (!veloci.length) return null;
+  const scritti = new Set((eventi || []).map((e) => e.id));
+  return [
+    regoleLettori.velociDaRegistrare(veloci, scritti).map((p) => h("p", { class: "nota avviso riga-avviso" }, "Il lettore " + p.lettore + " ha incassato " + euro(p.importo) + " con l'incasso veloce, ma non è ancora scritto nel registro.",
+      h("button", { type: "button", class: "primario", onclick: () => conPermesso("incassa", "Scrivere nel registro l'incasso veloce (" + euro(p.importo) + ")", async (a) => { try { await registraVeloce(p, a); avviso = ""; } catch (e) { avviso = e.message || "Non salvato."; } chiudiFoglio(); disegna(); }) }, "Scrivilo"))),
+    veloci.filter((p) => p.stato === "da_inviare" || p.stato === "sul_lettore").map((p) => h("p", { class: "nota avviso riga-avviso" }, "Incasso veloce in corso sul lettore " + p.lettore + ": " + euro(p.importo) + ".",
+      h("button", { type: "button", onclick: () => attendiVeloce(p.id, null) }, "Guarda")))];
+}
 // Nel conto: i pagamenti al lettore ancora in corso, e quelli che il lettore ha incassato ma la cassa non ha ancora scritto.
 function avvisiLettore(c, coda) {
   const s = regoleLettori.sospesi(coda, c);
@@ -937,6 +1041,7 @@ function testata() {
     st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
     nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null,
     h("span", { class: "chi" }, "👤 " + chi.nome),
+    h("button", { type: "button", onclick: () => conPermesso("incassa", "Incasso veloce senza tavolo", (a) => foglioVeloce(a)) }, "⚡ Incasso veloce"),
     h("button", { type: "button", onclick: foglioCassa }, "💰 Cassa"),
     regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
     h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
@@ -953,7 +1058,8 @@ function vociGiornata(r, k) {
       Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
         ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
       r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Amici (offerto, non fiscale)"), h("strong", {}, euro(r.incassi.amici))) : null,
-      h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale)))),
+      h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),
+      r.veloci && r.veloci.quanti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "Incassi veloci senza tavolo: " + r.veloci.quanti + " (carta, fuori dal totale)"), h("span", { class: "nota" }, euro(r.veloci.valore))) : null),
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Sconti dati"), h("strong", {}, euro(r.sconti))),
       h("li", { class: "voce" }, h("span", {}, "Omaggi"), h("strong", {}, euro(r.omaggi))),
@@ -1140,6 +1246,8 @@ async function vistaSala() {
   const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
   const s = regole.sala(tavoli, eventi);
   const giorno = giornata.inCorso(eventi);
+  let codaLettori = [];
+  try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
   if (!s.tavoli.length) return [vuoto("Ancora nessun tavolo. Si creano dal magazzino, alla pagina Sala.")];
   if (zona == null || s.zone.indexOf(zona) < 0) zona = s.zone[0];
   const tessera = (x) => {
@@ -1168,6 +1276,7 @@ async function vistaSala() {
     }, () => { if (occupato) foglioTurno(t, daChiamare); });
   };
   return [
+    avvisiVeloci(codaLettori, eventi),
     // In prova l'apertura non è obbligatoria: la cassa lo ricorda e basta.
     giorno.apertura ? null : h("p", { class: "nota avviso riga-avviso" }, "La cassa di oggi non è stata aperta.", h("button", { type: "button", class: "leggero", onclick: apriCassa }, "Apri la cassa")),
     h("ul", { class: "voci in-riga" },

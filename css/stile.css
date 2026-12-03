@@ -420,6 +420,8 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tastierino-scheda { display: grid; gap: .8rem; justify-items: center; text-align: center; outline: none; }
 .tastierino { display: grid; grid-template-columns: repeat(3, minmax(4.2rem, 5.5rem)); gap: .6rem; justify-content: center; }
 .tastierino.coperti { grid-template-columns: repeat(4, minmax(3.6rem, 5rem)); margin-bottom: .8rem; }
+.somma-veloce { font-size: 2.6rem; font-weight: 800; margin: .2rem 0; font-variant-numeric: tabular-nums; }
+.esito-buono { font-size: 1.5rem; font-weight: 800; color: var(--verde, #4ade80); text-align: center; margin: 1rem 0; }
 .tasto-cifra { font-size: 1.6rem; font-weight: 700; min-height: 4rem; border-radius: 14px; }
 .tasto-cifra.scelto { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
 .codice-collega, .codice-grande { font-size: 2rem; font-weight: 700; letter-spacing: .25em; text-align: center; font-variant-numeric: tabular-nums; }
