@@ -46,6 +46,8 @@ export function creaPorta(conf, prendi) {
   return {
     async giorno() { const g = (await funzione("cassa_giorno", {})) || {}; return { sera: g.sera || "", lista: Array.isArray(g.lista) ? g.lista : [] }; },
     arrivo(tipo, id) { return funzione("cassa_arrivo", { p_tipo: tipo, p_id: String(id) }); },
+    // Toglie l'«arrivati» messo abbinando la prenotazione sbagliata (vedi 03-porta-cassa-annulla-arrivo.sql).
+    nonArrivato(tipo, id) { return funzione("cassa_arrivo_annulla", { p_tipo: tipo, p_id: String(id) }); },
     buono(codice) { return funzione("cassa_buono", { p_codice: pulisciCodice(codice) }); },
     usa(codice, persone) { return funzione("cassa_usa", { p_codice: pulisciCodice(codice), p_persone: Math.max(1, Math.round(Number(persone) || 1)) }); },
   };
@@ -86,5 +88,7 @@ export function segniDi(v) {
 export function datiAbbinamento(conto, v) {
   return { tavolo: conto.tavolo, tipo: v.tipo, id: String(v.id), nome: v.nome || "", ora: v.ora || "", persone: Math.max(0, Math.round(Number(v.persone) || 0)),
     fonte: v.fonte || v.tipo, sconto: v.tipo === "thefork" ? Math.max(0, Number(v.sconto) || 0) : 0, benvenuto: Math.max(0, Number(v.benvenuto) || 0),
-    regalo: v.regalo && !v.regalo.usato ? { codice: v.regalo.codice, testo: testoPremio(v.regalo) } : null };
+    regalo: v.regalo && !v.regalo.usato ? { codice: v.regalo.codice, testo: testoPremio(v.regalo) } : null,
+    // segnato = l'«arrivati» nel pannello l'ha messo la cassa adesso: se la prenotazione si toglie dal tavolo, va tolto anche quello.
+    segnato: v.stato !== "arrivati" };
 }

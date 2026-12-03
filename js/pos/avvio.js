@@ -468,14 +468,35 @@ function foglioPrenotazione(c, opz) {
     // Le prenotazioni già usate su un altro tavolo (ancora aperto, o che ha già pagato): si vedono, con scritto dove,
     // ma non si possono riusare. Solo chi ha il permesso degli sconti può forzarlo (per rimediare a un errore).
     const altrove = regole.prenotazioniUsate(Array.from(regole.conti(await ctx.dati.eventiCassa()).values()), c.id);
+    // Rimette a posto ciò che l'abbinamento di prima aveva fatto fuori dalla cassa: l'«arrivati» nel pannello.
+    const annullaArrivo = (p) => { if (p && p.segnato) porta.nonArrivato(p.tipo, p.id).catch(() => { avviso = "Prenotazione tolta dal tavolo, ma nel pannello risulta ancora «arrivati»: va corretta da lì."; disegna(); }); };
+    // Abbinata per sbaglio: si toglie dal tavolo. Se era TheFork se ne va anche il suo sconto.
+    async function togli() {
+      const p = c.prenotazione, eventi = [];
+      if (c.sconto && c.sconto.motivo === "thefork" && p.tipo === "thefork") eventi.push(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza));
+      eventi.push(regole.evento("prenotazione_tolta", c.id, { tavolo: c.tavolo, tipo: p.tipo, id: p.id, nome: p.nome || "" }, chi, autorizza));
+      for (const ev of eventi.slice(0, -1)) { try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { avviso = e.message || "Non salvato."; } }
+      const ok = await scrivi(eventi[eventi.length - 1]);
+      if (!ok) return;
+      annullaArrivo(p);
+      const f = await contoFresco(c.id);
+      if (f && f.stato === "aperto") foglioPrenotazione(f, { autorizzato: true, autorizza: autorizza, detto: "Tolta: " + (p.nome || "la prenotazione") + ". Scegli quella giusta." });
+    }
     async function abbina(v) {
-      const eventi = [regole.evento("prenotazione_abbinata", c.id, portaMenu.datiAbbinamento(c, v), chi, autorizza)];
+      const prima = c.prenotazione;
+      const eventi = [];
+      // Si sta cambiando prenotazione: lo sconto TheFork di quella di prima non deve restare sul conto.
+      if (prima && prima.tipo === "thefork" && c.sconto && c.sconto.motivo === "thefork" && !(v.tipo === "thefork" && v.sconto > 0)) {
+        eventi.push(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza));
+      }
+      eventi.push(regole.evento("prenotazione_abbinata", c.id, portaMenu.datiAbbinamento(c, v), chi, autorizza));
       // TheFork è uno sconto certo, a numero: va sul conto da solo, per le persone prenotate.
       const sc = v.tipo === "thefork" && v.sconto > 0 ? eventoSconto(c, "thefork", v.sconto, v.persone, autorizza) : null;
       if (sc) eventi.push(sc);
       for (const ev of eventi.slice(0, -1)) { try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { avviso = e.message || "Non salvato."; } }
       const ok = await scrivi(eventi[eventi.length - 1]);
       if (!ok) return;
+      if (prima && (prima.tipo !== v.tipo || String(prima.id) !== String(v.id))) annullaArrivo(prima);
       // «Arrivati» nel pannello delle prenotazioni: se non riesce (rete), il tavolo resta abbinato lo stesso.
       if (v.stato !== "arrivati") porta.arrivo(v.tipo, v.id).catch(() => { avviso = "Tavolo abbinato, ma non sono riuscito a segnare «arrivati» nel pannello delle prenotazioni."; disegna(); });
       // Se la prenotazione porta un regalo, si passa subito a quello.
@@ -491,7 +512,11 @@ function foglioPrenotazione(c, opz) {
       giorno ? h("div", { class: "scelte" }, giorno.lista.map((v) => {
         const chiave = v.tipo + "|" + v.id, dove = altrove.get(chiave), questa = chiave === mio;
         const usata = dove ? (dove.pagato ? "già usata: tavolo " + dove.tavolo + ", ha pagato" : "già al tavolo " + dove.tavolo) : "";
-        return h("button", { type: "button", class: "riga-scelta" + (questa ? " scelta-tutta" : "") + (dove ? " pagato" : ""), "aria-disabled": dove ? "true" : "false",
+        // Quella abbinata a questo tavolo ha accanto il tasto per toglierla, se è stata scelta per sbaglio.
+        if (questa) return h("div", { class: "riga-scelta scelta-tutta" },
+          h("span", { class: "nome-riga" }, h("strong", {}, portaMenu.rigaPrenotazione(v)), h("span", { class: "nota" }, ["è su questo tavolo"].concat(portaMenu.segniDi(v)).join(" · "))),
+          h("button", { type: "button", class: "pericolo", onclick: togli }, "✕ Togli"));
+        return h("button", { type: "button", class: "riga-scelta" + (dove ? " pagato" : ""), "aria-disabled": dove ? "true" : "false",
           onclick: () => {
             if (questa) return chiudiFoglio();
             if (!dove) return abbina(v);

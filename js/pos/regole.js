@@ -126,6 +126,7 @@ export const EVENTI = {
   riga_non_offerta: "Omaggio tolto",
   prenotazione_abbinata: "Prenotazione abbinata al tavolo",
   buono_usato: "Buono o premio usato",
+  prenotazione_tolta: "Prenotazione tolta dal tavolo",
 };
 
 // ----- le righe della comanda -----
@@ -262,6 +263,7 @@ export function conti(eventi) {
     }
     else if (e.tipo === "sconto_tolto") c.sconto = null;
     else if (e.tipo === "prenotazione_abbinata") c.prenotazione = Object.assign({}, d, { da: e.persona_nome || "", il: e.avvenuto_il });
+    else if (e.tipo === "prenotazione_tolta") { if (c.prenotazione && (!d.id || String(c.prenotazione.id) === String(d.id))) c.prenotazione = null; }
     else if (e.tipo === "buono_usato") { if (!c.buoni.some((b) => b.codice === d.codice)) c.buoni.push({ tipo: d.tipo, codice: d.codice, testo: d.testo || "", agente: d.agente || "", da: e.persona_nome || "", il: e.avvenuto_il }); }
     else if (e.tipo === "riga_sconto") { const r = c.righe.find((x) => x.id === d.riga_id); if (r) r.scontata = d.scontata === true; }
     else if (e.tipo === "riga_offerta") {
@@ -633,6 +635,7 @@ export function descrivi(e) {
   if (e.tipo === "preconto_stampato") return "Preconto del " + tav + (d.totale ? ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " €" : "");
   if (e.tipo === "sconto_messo") return "Sconto sul " + tav + ": " + (d.etichetta || "?") + (Number(d.persone) > 0 ? " per " + d.persone + " persone" : "");
   if (e.tipo === "prenotazione_abbinata") return "Prenotazione sul " + tav + ": " + [d.ora, d.nome, d.persone ? d.persone + " persone" : ""].filter(Boolean).join(" · ") + (d.tipo === "thefork" ? " (TheFork)" : "");
+  if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");
   if (e.tipo === "riga_sconto") return (d.scontata ? "Scontato a mano" : "Tolto dallo sconto a mano") + " sul " + tav + ": " + (d.nome || "?");
