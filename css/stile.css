@@ -543,6 +543,9 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .griglia-piatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
 .piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
 /* un piatto a cui, secondo il magazzino, manca un ingrediente: rosso, ma si può ordinare lo stesso */
+.piatto-tasto { position: relative; }
+.piatto-tasto strong { font-size: 1.12rem; line-height: 1.2; overflow-wrap: anywhere; }
+.piatto-tasto:active { transform: scale(.97); }
 .piatto-tasto.manca { border-color: #ff5a4f; background: #3a1512; }
 /* Birre alla spina: un colore per tipo; la piccola è una velatura, la media è piena. */
 .piatto-tasto.spina { --spina: #f2c94c; border-color: var(--spina); border-width: 2px; background: color-mix(in srgb, var(--spina) 22%, transparent); }
@@ -555,6 +558,13 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 /* Se la birra manca resta il suo colore: lo dicono il bordo rosso e la scritta. */
 .piatto-tasto.spina.manca { border-color: #ff5a4f; }
 .piatto-tasto.spina .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
+/* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
+.piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
+.piatto-tasto.preso strong, .piatto-tasto.preso .nota, .piatto-tasto.spina.preso strong { color: #1a0f04; }
+.piatto-tasto.preso strong { padding-right: 2.2rem; }
+.piatto-tasto.preso .manca-cosa { color: #fff; background: #7f1d1d; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
+.piatto-tasto .quanti { position: absolute; top: .3rem; right: .3rem; min-width: 1.9rem; height: 1.9rem; padding: 0 .35rem; display: grid; place-items: center;
+  border-radius: 99px; background: #fff; color: #9a3412; font-weight: 800; font-size: 1.05rem; border: 2px solid #f97316; }
 .piatto-tasto .manca-cosa { color: #ff8a80; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; }
 .spia { border-radius: 99px; padding: .45rem .9rem; }
 .spia.accesa { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); font-weight: 700; }

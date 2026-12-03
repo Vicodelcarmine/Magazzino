@@ -62,7 +62,8 @@ export async function vistaConto(env) {
   const zonaCategorie = h("nav", { class: "secondario categorie" });
   const errore = h("p", { class: "errore", role: "alert" });
 
-  function cambiaBozza(nuova) { bozza = nuova.filter((r) => r.qta > 0); salvaBozza(c.id, bozza); disegnaBozza(); }
+  // Dopo ogni cambio si ridisegnano anche i piatti: quelli già nella comanda si accendono di arancione col loro numero.
+  function cambiaBozza(nuova) { bozza = nuova.filter((r) => r.qta > 0); salvaBozza(c.id, bozza); disegnaBozza(); disegnaPiatti(); }
 
   // Ciò che si può fare a una riga: cosa togliere (gli ingredienti della distinta), se può essere baby, le aggiunte.
   async function possibilita(piatto) {
@@ -182,11 +183,18 @@ export async function vistaConto(env) {
 
   function disegnaPiatti() {
     const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta));
+    // Quanti ce ne sono già nella comanda da inviare, per piatto: sul telefono la comanda è nascosta dietro la barra,
+    // quindi è il tasto stesso a dire «preso» (pieno, arancione) e quanti.
+    const presi = new Map();
+    bozza.forEach((r) => presi.set(r.piatto_id, (presi.get(r.piatto_id) || 0) + r.qta));
     zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => {
-      const mancano = senzaMerce.get(p.id), sp = reparti.spina(p);
-      return h("button", { type: "button", class: "piatto-tasto" + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : ""), onclick: () => {
+      const mancano = senzaMerce.get(p.id), sp = reparti.spina(p), quanti = presi.get(p.id) || 0;
+      return h("button", { type: "button", class: "piatto-tasto" + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+        "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
-      } }, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"),
+      } }, h("strong", {}, p.nome), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
+        // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
+        p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);
     }) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => {
