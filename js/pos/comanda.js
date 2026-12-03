@@ -134,10 +134,12 @@ export async function vistaConto(env) {
       const r = nuova();
       disegnaIngredienti();
       corpo.replaceChildren(h("div", {},
-        piu ? [h("div", { class: "dose" }, spia(!st.tutte, "Solo una", () => { st.tutte = false; ridisegna(); }), spia(st.tutte, "Tutte e " + riga.qta, () => { st.tutte = true; ridisegna(); }),
-          h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
+        // «Fatto» sta in cima e resta fermo mentre si scorre: con tante aggiunte non serve arrivare in fondo.
+        h("div", { class: "barra-fatto" }, h("span", { class: "numero" }, euro(regole.totaleRiga(r))),
+          h("button", { type: "button", class: "primario", onclick: () => { const r2 = nuova(), altre = resto(); env.chiudiFoglio(); cambiaBozza(regole.aggiungiAllaBozza(altre, r2)); } }, "✓ Fatto")),
+        piu ? [h("div", { class: "dose" }, spia(!st.tutte, "Solo una", () => { st.tutte = false; ridisegna(); }), spia(st.tutte, "Tutte e " + riga.qta, () => { st.tutte = true; ridisegna(); })),
           h("p", { class: "nota" }, st.tutte ? "Le modifiche valgono per tutte e " + riga.qta + "." : "Le modifiche valgono per una sola; " + (riga.qta === 2 ? "l'altra resta com'è." : "le altre " + (riga.qta - 1) + " restano come sono."))]
-          : h("div", { class: "dose" }, h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
+          : null,
         h("h4", {}, "Portata"),
         h("div", { class: "dose" }, regole.PORTATE.map((n) => spia(st.uscita === n, n + "ª", () => { st.uscita = n; ridisegna(); }, "turno-" + n))),
         p.baby ? [h("h4", {}, "Porzione"), h("div", { class: "dose" }, spia(!st.baby, "Intera", () => { st.baby = false; ridisegna(); }), spia(st.baby, "Baby", () => { st.baby = true; ridisegna(); }))] : null,
@@ -148,7 +150,6 @@ export async function vistaConto(env) {
           zonaIngr] : null,
         h("h4", {}, "Nota"), nota,
         h("div", { class: "azioni" },
-          h("button", { type: "button", class: "primario", onclick: () => { const r2 = nuova(), altre = resto(); env.chiudiFoglio(); cambiaBozza(regole.aggiungiAllaBozza(altre, r2)); } }, "Fatto"),
           h("button", { type: "button", class: "pericolo", onclick: () => { const altre = resto(); env.chiudiFoglio(); cambiaBozza(altre); } }, piu && !st.tutte ? "Togline una" : "Togli la riga"))));
     }
     ridisegna();
@@ -184,12 +185,15 @@ export async function vistaConto(env) {
     const pezzi = bozza.reduce((s, r) => s + r.qta, 0);
     const tasto = h("button", { type: "button", class: "primario grande", onclick: (ev) => invia(ev.currentTarget) }, "Invia la comanda (" + pezzi + ")");
     const sposta = (r, n) => cambiaBozza(regole.aggiungiAllaBozza(bozza.filter((x) => x !== r), Object.assign({}, r, { uscita: n })));
-    const riga = (r) => h("li", { class: "riga riga-comanda" },
-      h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in meno", onclick: () => cambiaBozza(regole.staccaUna(bozza, r)) }, "−"),
-      h("strong", { class: "quanti" }, String(r.qta)),
-      h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in più", onclick: () => cambiaBozza(bozza.map((x) => (x === r ? Object.assign({}, x, { qta: x.qta + 1 }) : x))) }, "+"),
-      h("button", { type: "button", class: "nome-riga", onclick: () => modificaRiga(r) },
-        h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : h("span", { class: "nota" }, "tocca per cambiarla")),
+    // Una riga = un rettangolo solo, su due file strette: sopra il nome (si tocca per cambiarla) e il prezzo,
+    // sotto quanti sono e in che portata escono.
+    const riga = (r) => h("li", { class: "riga-comanda compatta" },
+      h("button", { type: "button", class: "nome-riga", "aria-label": r.nome + ": cambia", onclick: () => modificaRiga(r) },
+        h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : null),
+      h("span", { class: "quante" },
+        h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in meno", onclick: () => cambiaBozza(regole.staccaUna(bozza, r)) }, "−"),
+        h("strong", { class: "quanti" }, String(r.qta)),
+        h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Uno in più", onclick: () => cambiaBozza(bozza.map((x) => (x === r ? Object.assign({}, x, { qta: x.qta + 1 }) : x))) }, "+")),
       // In quale portata esce: un tocco sposta tutta la riga. Per spostarne una sola si tocca il nome.
       h("span", { class: "portate", role: "group", "aria-label": "Portata" }, regole.PORTATE.map((n) =>
         h("button", { type: "button", class: "spia mini turno-" + n + ((r.uscita || 1) === n ? " accesa" : ""), "aria-pressed": (r.uscita || 1) === n ? "true" : "false", onclick: () => sposta(r, n) }, n + "ª"))),
