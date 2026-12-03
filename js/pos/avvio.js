@@ -465,9 +465,9 @@ function foglioPrenotazione(c, opz) {
     let giorno = null, guasto2 = "";
     try { giorno = await porta.giorno(); } catch (e) { guasto2 = e.message || "Non riesco a leggere le prenotazioni."; }
     if (foglioAperto == null || !corpo.isConnected) return;   // nel frattempo la finestra è stata chiusa
-    // Le prenotazioni già abbinate a un altro tavolo aperto: si vedono, con scritto dove.
-    const altrove = new Map();
-    regole.conti(await ctx.dati.eventiCassa()).forEach((k) => { if (k.stato === "aperto" && k.id !== c.id && k.prenotazione) altrove.set(k.prenotazione.tipo + "|" + k.prenotazione.id, k.tavolo); });
+    // Le prenotazioni già usate su un altro tavolo (ancora aperto, o che ha già pagato): si vedono, con scritto dove,
+    // ma non si possono riusare. Solo chi ha il permesso degli sconti può forzarlo (per rimediare a un errore).
+    const altrove = regole.prenotazioniUsate(Array.from(regole.conti(await ctx.dati.eventiCassa()).values()), c.id);
     async function abbina(v) {
       const eventi = [regole.evento("prenotazione_abbinata", c.id, portaMenu.datiAbbinamento(c, v), chi, autorizza)];
       // TheFork è uno sconto certo, a numero: va sul conto da solo, per le persone prenotate.
@@ -490,9 +490,15 @@ function foglioPrenotazione(c, opz) {
       giorno && !giorno.lista.length ? h("p", { class: "nota" }, "Oggi non risultano prenotazioni.") : null,
       giorno ? h("div", { class: "scelte" }, giorno.lista.map((v) => {
         const chiave = v.tipo + "|" + v.id, dove = altrove.get(chiave), questa = chiave === mio;
-        return h("button", { type: "button", class: "riga-scelta" + (questa ? " scelta-tutta" : ""), disabled: !!dove, onclick: () => (questa ? chiudiFoglio() : abbina(v)) },
-          h("span", { class: "nome-riga" }, h("strong", {}, portaMenu.rigaPrenotazione(v)),
-            h("span", { class: "nota" }, portaMenu.segniDi(v).concat(dove ? ["già al tavolo " + dove] : [], questa ? ["è questo tavolo"] : []).join(" · "))));
+        const usata = dove ? (dove.pagato ? "già usata: tavolo " + dove.tavolo + ", ha pagato" : "già al tavolo " + dove.tavolo) : "";
+        return h("button", { type: "button", class: "riga-scelta" + (questa ? " scelta-tutta" : "") + (dove ? " pagato" : ""), "aria-disabled": dove ? "true" : "false",
+          onclick: () => {
+            if (questa) return chiudiFoglio();
+            if (!dove) return abbina(v);
+            conPermesso("sconti", "Riusare la prenotazione di " + (v.nome || "?") + " (" + usata + ")", () => abbina(v));
+          } },
+          h("span", { class: "nome-riga" }, h("strong", {}, dove ? h("s", {}, portaMenu.rigaPrenotazione(v)) : portaMenu.rigaPrenotazione(v)),
+            h("span", { class: "nota" }, (usata ? [usata] : []).concat(portaMenu.segniDi(v), questa ? ["è questo tavolo"] : []).join(" · "))));
       })) : null,
       parteBuono));
   };

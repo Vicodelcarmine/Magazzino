@@ -381,6 +381,18 @@ export function promemoria(conto) {
   return out;
 }
 
+// Dove è già stata usata ogni prenotazione: su un tavolo ancora aperto oppure su un conto già incassato.
+// Una prenotazione vale per UN tavolo: dopo che ha pagato non deve poter dare lo sconto a un altro.
+// I conti annullati non contano (tavolo aperto per sbaglio). Chiave: «tipo|id».
+export function prenotazioniUsate(contiTutti, tranne) {
+  const out = new Map();
+  (contiTutti || []).forEach((k) => {
+    if (!k.prenotazione || k.id === tranne || (k.stato !== "aperto" && k.stato !== "incassato")) return;
+    out.set(k.prenotazione.tipo + "|" + k.prenotazione.id, { tavolo: k.tavolo, pagato: k.stato === "incassato" });
+  });
+  return out;
+}
+
 // Il disegnino di un omaggio, dal suo testo: calici, dolce, caffè… Se non si capisce, un regalo.
 export function simboloOmaggio(testo) {
   const t = String(testo || "").toLocaleLowerCase("it");
