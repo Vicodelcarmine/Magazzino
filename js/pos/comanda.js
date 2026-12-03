@@ -181,17 +181,19 @@ export async function vistaConto(env) {
   }
 
   function disegnaPiatti() {
-    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta)
-      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
+    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta));
     zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => {
-      const mancano = senzaMerce.get(p.id);
-      return h("button", { type: "button", class: "piatto-tasto" + (mancano ? " manca" : ""), onclick: () => {
+      const mancano = senzaMerce.get(p.id), sp = reparti.spina(p);
+      return h("button", { type: "button", class: "piatto-tasto" + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
       } }, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);
     }) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
-    zonaCategorie.replaceChildren(...categorie.map((k) => h("button", { type: "button", class: !cerca && k === categoriaScelta ? "qui primario" : "",
-      onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, k)));
+    zonaCategorie.replaceChildren(...categorie.map((k) => {
+      const a = reparti.aspetto(k);
+      return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), style: "--tinta: " + a.colore, "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",
+        onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, h("span", { class: "icona", "aria-hidden": "true" }, a.icona), h("span", {}, k));
+    }));
   }
   const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off" });
   campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaPiatti(); });
