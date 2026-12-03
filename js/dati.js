@@ -15,6 +15,7 @@ import * as pos from "./pos/regole.js";
 import * as stampa from "./pos/stampa.js";
 import { movimentiPerIConti } from "./pos/vendite.js";
 import * as regoleLettori from "./pos/lettori.js";
+import * as regoleReparti from "./pos/reparti.js";
 
 export class ErroreDato extends Error {}
 
@@ -736,6 +737,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       if (!fogli.length) return [];
       return archivio.inserisci("stampe_coda", fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f)));
     },
+    // Il reparto di cassa di un piatto (vedi pos/reparti.js): vale solo per la cassa. Vuoto = torna alla categoria.
+    salvaReparto(piattoId, reparto) { return modifica("piatti", piattoId, { reparto_cassa: regoleReparti.pulisciReparto(reparto) }); },
     // ----- lettori di carte e pagamenti mandati al lettore (vedi pos/lettori.js e 0035_lettori.sql) -----
     async lettori() { return tutta("lettori"); },
     async salvaLettore(input) {

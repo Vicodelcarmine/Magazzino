@@ -4,6 +4,7 @@
 import { h, vuoto } from "../dom.js";
 import { euro, nuovoId } from "../numeri.js";
 import { filtra } from "../cerca.js";
+import * as reparti from "./reparti.js";
 import { righeAperte } from "../convalida.js";
 import { aggiuntePer, baseDelPiatto } from "../varianti.js";
 import * as regole from "./regole.js";
@@ -34,8 +35,9 @@ const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime())
 export async function vistaConto(env) {
   const { ctx, chi, conto: c } = env;
   const piatti = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato");
-  const vendibili = piatti.filter((p) => !vero(p.aggiunta));
-  const categorie = Array.from(new Set(vendibili.map((p) => p.categoria || "Senza categoria"))).sort((a, b) => a.localeCompare(b, "it"));
+  // In cassa i piatti si scelgono per reparto di cassa (vedi reparti.js): se un piatto non ne ha uno, vale la sua categoria.
+  const vendibili = piatti.filter((p) => !vero(p.aggiunta) && reparti.inCassa(p));
+  const categorie = reparti.elenco(vendibili);
   if (categoriaScelta == null || categorie.indexOf(categoriaScelta) < 0) categoriaScelta = categorie[0] || null;
   const babyPrezzo = ctx.ristorante.baby_prezzo;
   // A quali piatti manca un ingrediente, secondo il magazzino. È un avviso (il piatto diventa rosso), non un divieto:
@@ -91,9 +93,24 @@ export async function vistaConto(env) {
       senza: suoi.filter((a) => st.senza.has(a.id)), aggiunte: p.aggiunte.filter((a) => st.aggiunte.has(a.id)) });
     const resto = () => (st.tutte ? bozza.filter((x) => x !== riga) : regole.staccaUna(bozza, riga));
     const spia = (acceso, testo, alTocco, classe) => h("button", { type: "button", class: "spia" + (classe ? " " + classe : "") + (acceso ? " accesa" : ""), "aria-pressed": acceso ? "true" : "false", onclick: alTocco }, testo);
-    const gira = (insieme, id) => { if (insieme.has(id)) insieme.delete(id); else insieme.add(id); ridisegna(); };
+    // Dopo aver toccato un ingrediente trovato cercando, la ricerca si svuota: si rivede tutto, con la scelta accesa.
+    const gira = (insieme, id) => { if (insieme.has(id)) insieme.delete(id); else insieme.add(id); cercaIngr = ""; campoIngr.value = ""; ridisegna(); };
+    // Con tanti ingredienti si cerca scrivendo: restano quelli che cominciano così, più ciò che è già stato toccato.
+    let cercaIngr = "";
+    const campoIngr = h("input", { type: "search", placeholder: "Cerca un ingrediente", "aria-label": "Cerca un ingrediente", autocomplete: "off" });
+    const zonaIngr = h("div", { class: "dose ingredienti" });
+    function disegnaIngredienti() {
+      const trovati = cercaIngr ? new Set(filtra(suoi.concat(p.aggiunte), cercaIngr, "").map((a) => a.id)) : null;
+      const si = (a, toccato) => !trovati || trovati.has(a.id) || toccato;
+      const tolti = suoi.filter((a) => si(a, st.senza.has(a.id))), messi = p.aggiunte.filter((a) => si(a, st.aggiunte.has(a.id)));
+      zonaIngr.replaceChildren(...tolti.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : ""))),
+        ...messi.map((a) => spia(st.aggiunte.has(a.id), (st.aggiunte.has(a.id) ? "+ " : "") + a.nome + " " + euro(a.prezzo_listino), () => gira(st.aggiunte, a.id), "aggiunta")),
+        ...(tolti.length || messi.length ? [] : [h("span", { class: "nota" }, "Nessun ingrediente così.")]));
+    }
+    campoIngr.addEventListener("input", () => { cercaIngr = campoIngr.value.trim(); disegnaIngredienti(); });
     function ridisegna() {
       const r = nuova();
+      disegnaIngredienti();
       corpo.replaceChildren(h("div", {},
         piu ? [h("div", { class: "dose" }, spia(!st.tutte, "Solo una", () => { st.tutte = false; ridisegna(); }), spia(st.tutte, "Tutte e " + riga.qta, () => { st.tutte = true; ridisegna(); }),
           h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
@@ -105,9 +122,8 @@ export async function vistaConto(env) {
         // Una lista sola: prima ciò che c'è nel piatto (arancione: un tocco lo toglie), poi ciò che si può aggiungere.
         suoi.length || p.aggiunte.length ? [h("h4", {}, "Ingredienti"),
           suoi.length ? h("p", { class: "nota" }, "In arancione ciò che c'è nel piatto: tocca per toglierlo." + (p.aggiunte.length ? " Sotto, ciò che si può aggiungere." : "")) : null,
-          h("div", { class: "dose ingredienti" },
-            suoi.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : ""))),
-            p.aggiunte.map((a) => spia(st.aggiunte.has(a.id), (st.aggiunte.has(a.id) ? "+ " : "") + a.nome + " " + euro(a.prezzo_listino), () => gira(st.aggiunte, a.id), "aggiunta")))] : null,
+          suoi.length + p.aggiunte.length > 8 ? campoIngr : null,
+          zonaIngr] : null,
         h("h4", {}, "Nota"), nota,
         h("div", { class: "azioni" },
           h("button", { type: "button", class: "primario", onclick: () => { const r2 = nuova(), altre = resto(); env.chiudiFoglio(); cambiaBozza(regole.aggiungiAllaBozza(altre, r2)); } }, "Fatto"),
@@ -165,7 +181,7 @@ export async function vistaConto(env) {
   }
 
   function disegnaPiatti() {
-    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : vendibili.filter((p) => (p.categoria || "Senza categoria") === categoriaScelta)
+    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta)
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
     zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => {
       const mancano = senzaMerce.get(p.id);

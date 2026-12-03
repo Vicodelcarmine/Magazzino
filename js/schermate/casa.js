@@ -22,6 +22,7 @@ const CASSA_NUOVA = [
   ["sala", "🪑", "Sala", "i tavoli del locale"],
   ["personale", "👥", "Personale", "codici e permessi"],
   ["stampanti", "🖨", "Stampanti", "cosa esce dove"],
+  ["reparti", "🗂", "Reparti", "i gruppi di piatti in cassa"],
   ["lettori", "💳", "Lettori", "lettori di carte"],
   ["dispositivi", "📱", "Dispositivi", "tablet collegati alla cassa"],
   ["giornate", "💰", "Giornate", "aperture, chiusure, contanti"],

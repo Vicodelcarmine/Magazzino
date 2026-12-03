@@ -1,0 +1,79 @@
+// Reparti della cassa: in quali gruppi si scelgono i piatti quando si prende una comanda. Vale solo per la cassa:
+// categorie, costi, magazzino e menu non cambiano (vedi pos/reparti.js e 0037_reparto_cassa.sql). Non c'entra con schermate/reparti.js, che divide gli elenchi lunghi.
+import { h, vuoto } from "../dom.js";
+import { euro } from "../numeri.js";
+import { filtra } from "../cerca.js";
+import * as regole from "../pos/reparti.js";
+
+const vero = (x) => x === true || x === 1;
+let fattoOra = "";
+let aperto = null;      // il reparto di cui si vedono i piatti
+let cerca = "";
+
+export async function pagina(ctx, ridisegna) {
+  if (!ctx.titolare) return vuoto("Solo il titolare sistema i reparti della cassa.");
+  const piatti = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato" && !vero(p.aggiunta));
+  if (!piatti.length) return vuoto("Prima servono dei piatti.");
+  const messaggio = fattoOra; fattoOra = "";
+  const errore = h("p", { class: "errore", role: "alert" }), lavoro = h("p", { class: "nota avviso", role: "status" });
+  const scelti = piatti.filter((p) => String(p.reparto_cassa || "").trim());
+  const proposte = regole.daProporre(piatti, true);
+  // Tutti i reparti fra cui scegliere: quelli previsti, quelli già in uso, e «non in cassa».
+  const tutti = Array.from(new Set(regole.REPARTI.concat(regole.elenco(piatti)))).concat(regole.NASCOSTO);
+  let occupato = false;
+  async function inBlocco(lista, fatto) {
+    if (occupato || !lista.length) return;
+    occupato = true; errore.textContent = "";
+    try {
+      let n = 0;
+      for (const x of lista) { await ctx.dati.salvaReparto(x.piatto.id, x.reparto); n += 1; lavoro.textContent = n + " di " + lista.length + "…"; }
+      fattoOra = fatto(n); ridisegna();
+    } catch (e) { lavoro.textContent = ""; errore.textContent = (e.message || "Non riuscito.") + " Quelli già fatti restano: riprova per gli altri."; occupato = false; }
+  }
+  async function sposta(p, reparto) {
+    try { await ctx.dati.salvaReparto(p.id, reparto); fattoOra = "«" + p.nome + "» ora sta in " + (reparto || "«" + (p.categoria || "Senza categoria") + "» (la sua categoria)") + "."; ridisegna(); }
+    catch (e) { errore.textContent = e.message || "Non salvato."; }
+  }
+  // Un piatto: toccandolo si aprono i reparti fra cui scegliere, a tasti (niente tendina).
+  const rigaPiatto = (p) => {
+    const suo = regole.repartoDi(p), aMano = String(p.reparto_cassa || "").trim();
+    const nuovo = h("input", { type: "text", placeholder: "un reparto nuovo", "aria-label": "Reparto nuovo per " + p.nome, autocomplete: "off", maxlength: "40", class: "corto" });
+    return h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"),
+        cerca ? h("span", { class: "bollo" }, suo) : null, p.stato === "da_completare" ? h("span", { class: "bollo da_completare" }, "senza ricetta") : null),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "In magazzino è in «" + (p.categoria || "Senza categoria") + "». Sposta in:"),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" },
+        tutti.map((r) => h("button", { type: "button", class: r === suo ? "primario" : "", disabled: r === suo, onclick: () => sposta(p, r) }, r)),
+        aMano ? h("button", { type: "button", class: "leggero", onclick: () => sposta(p, "") }, "Togli il reparto (torna alla categoria)") : null,
+        h("span", { class: "dose" }, nuovo, h("button", { type: "button", onclick: () => { const r = regole.pulisciReparto(nuovo.value); if (r) sposta(p, r); } }, "Crea e sposta"))));
+  };
+  const reparti = regole.elenco(piatti);
+  const nascosti = piatti.filter((p) => !regole.inCassa(p));
+  if (aperto != null && reparti.indexOf(aperto) < 0 && aperto !== regole.NASCOSTO) aperto = null;
+  const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off", value: cerca });
+  const zona = h("div", {});
+  function disegnaZona() {
+    const lista = cerca ? filtra(piatti, cerca, "").slice(0, 40)
+      : aperto == null ? [] : piatti.filter((p) => regole.repartoDi(p) === aperto).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
+    zona.replaceChildren(...(cerca || aperto != null ? [h("h3", {}, cerca ? "Trovati" : aperto + " (" + lista.length + ")"),
+      lista.length ? h("div", {}, lista.map(rigaPiatto)) : h("p", { class: "nota" }, "Nessun piatto così.")] : [h("p", { class: "nota" }, "Tocca un reparto per vedere i suoi piatti, oppure cerca un piatto per nome.")]));
+  }
+  campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaZona(); });
+  disegnaZona();
+  return h("section", {},
+    h("div", { class: "testata" }, h("h2", {}, "Reparti della cassa")),
+    h("p", { class: "nota" }, "Sono i gruppi in cui si scelgono i piatti quando si prende una comanda. Valgono solo per la cassa: categorie, costi, magazzino e menu restano come sono. Un piatto senza reparto resta nella sua categoria."),
+    messaggio ? h("p", { class: "nota" }, "✓ " + messaggio) : null, errore, lavoro,
+    proposte.length ? h("div", { class: "scheda" },
+      h("p", {}, h("strong", {}, proposte.length + (proposte.length === 1 ? " piatto può" : " piatti possono") + " essere messi a posto da soli"), ", guardando nome e categoria: vini con i vini, birre con le birre, acqua negli analcolici, insalate con i contorni, coperto e arrotondamenti fuori dalla cassa."),
+      h("p", { class: "nota" }, "Non tocca quelli che hai già spostato a mano. Dopo puoi correggere ogni piatto uno per uno."),
+      h("div", { class: "azioni" }, h("button", { type: "button", class: "primario", onclick: () => inBlocco(proposte, (n) => n + " piatti messi nei reparti. In cassa si vede alla prossima apertura.") }, "Metti a posto i " + proposte.length + " piatti"))) : null,
+    h("h3", {}, "In cassa oggi si vede così"),
+    h("nav", { class: "secondario" }, reparti.map((r) => h("button", { type: "button", class: !cerca && r === aperto ? "qui primario" : "", onclick: () => { aperto = r; cerca = ""; campoCerca.value = ""; ridisegna(); } },
+      r + " · " + piatti.filter((p) => regole.repartoDi(p) === r).length)),
+      nascosti.length ? h("button", { type: "button", class: "leggero" + (!cerca && aperto === regole.NASCOSTO ? " qui" : ""), onclick: () => { aperto = regole.NASCOSTO; cerca = ""; campoCerca.value = ""; ridisegna(); } }, regole.NASCOSTO + " · " + nascosti.length) : null),
+    campoCerca, zona,
+    scelti.length ? h("details", { class: "tendina" }, h("summary", {}, h("strong", {}, "Tornare com'era prima")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Toglie il reparto di cassa a tutti i " + scelti.length + " piatti che ce l'hanno: in cassa tornano le categorie del magazzino."),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "pericolo", onclick: () => inBlocco(scelti.map((p) => ({ piatto: p, reparto: "" })), (n) => "Tolto il reparto a " + n + " piatti: in cassa tornano le categorie.") }, "Togli tutti i reparti"))) : null);
+}
