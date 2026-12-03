@@ -104,7 +104,8 @@ const cifra = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).repla
 
 // Il preconto: esce sulla stampante segnata «preconti». righe = regole.righeDelConto(conto), cifre = regole.contoInCifre(…).
 // null = non c'è una stampante dei preconti accesa.
-export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, stampanti) {
+// romana (facoltativo) = { quote, aTesta, pagato, resta }: in fondo si scrive quanto fa a testa e cosa è già pagato.
+export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, stampanti, romana) {
   const s = (stampanti || []).find((x) => x.attiva !== false && x.attiva !== 0 && vero(x.preconti));
   if (!s) return null;
   const out = [];
@@ -117,9 +118,32 @@ export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, sta
   if (cifre.coperto > 0) out.push({ t: dueColonne(cifre.coperti + " x Coperto", cifra(cifre.coperto)) });
   out.push({ linea: true });
   out.push({ t: "TOTALE EUR " + cifra(cifre.totale), g: true, n: true });
+  if (romana && romana.pagato > 0) {
+    out.push({ t: dueColonne("Gia' pagato", cifra(romana.pagato)) });
+    out.push({ t: dueColonne("Resta da pagare", cifra(romana.resta)), n: true });
+  }
+  if (romana && romana.quote >= 2) out.push({ t: "ALLA ROMANA IN " + romana.quote + ": EUR " + cifra(romana.aTesta) + " A TESTA", n: true, c: true });
   out.push({ vuote: 1 });
   out.push({ t: "Non vale come scontrino fiscale.", c: true });
   return { stampante: s, titolo: "Preconto tavolo " + conto.tavolo, righe: out };
+}
+
+// Alla romana, un foglietto per ogni quota ancora da pagare: «Pasto completo», quota 3 di 6, quanto.
+// quote = regole.quoteRomana(…). Vuoto se non c'è una stampante dei preconti.
+export function fogliQuote(conto, quote, ristorante, chi, quando, stampanti) {
+  const s = (stampanti || []).find((x) => x.attiva !== false && x.attiva !== 0 && vero(x.preconti));
+  if (!s) return [];
+  return (quote || []).filter((q) => !q.pagata).map((q) => ({ stampante: s, titolo: "Preconto tavolo " + conto.tavolo + " quota " + q.numero, righe: [
+    { t: perStampante((ristorante && ristorante.nome) || "").toUpperCase(), c: true, n: true },
+    { t: "PRECONTO", g: true, n: true, c: true },
+    { t: "TAVOLO " + perStampante(conto.tavolo), g: true, n: true, c: true },
+    { t: perStampante("Quota " + q.numero + " di " + quote.length + " - " + (chi.nome || "") + " - " + ora(quando)), c: true },
+    { linea: true },
+    { t: dueColonne("1 x Pasto completo", cifra(q.importo)) },
+    { linea: true },
+    { t: "TOTALE EUR " + cifra(q.importo), g: true, n: true },
+    { vuote: 1 },
+    { t: "Non vale come scontrino fiscale.", c: true }] }));
 }
 
 // La comanda divisa per reparto. Restituisce:

@@ -162,7 +162,7 @@ export async function vistaConto(env) {
 
   // ----- ciò che è già partito -----
   function togliInviata(r) {
-    const restano = r.qta - r.tolte;
+    const restano = r.qta - r.tolte - (r.pagate || 0);   // ciò che è già stato pagato non si toglie più
     env.conPermesso("togli_dopo", "Togliere " + r.nome + " dal tavolo " + c.tavolo, (autorizza) => {
       let quante = 1;
       const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo" });
@@ -214,7 +214,8 @@ export async function vistaConto(env) {
             (r.uscita || 1) > 1 && r.fine !== true ? h("span", { class: "bollo turno-" + (r.uscita || 1) }, (r.uscita || 1) + "ª portata") : null,
             r.tolte ? h("span", { class: "bollo rifiutato" }, r.tolte === r.qta ? "tolta" : r.tolte + " tolte") : null),
           h("span", { class: "numero" }, euro(regole.totaleRiga(r))),
-          restano ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
+          r.pagate ? h("span", { class: "bollo attivo" }, r.pagate >= restano ? "pagato" : r.pagate + " pagat" + (r.pagate === 1 ? "o" : "i")) : null,
+          restano - (r.pagate || 0) > 0 ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
       }))] : null)),
     // Le portate già chiamate, e se il loro foglio è uscito.
     c.chiamate.map((x) => h("p", { class: "nota dose" }, "▶ " + regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il) + " · " + (x.da || "?"), segnoStampa(x.evento_id))),

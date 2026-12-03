@@ -461,6 +461,20 @@ button.voce-tasto { width: 100%; align-items: center; text-align: left; border-r
 button.voce-tasto .nota { color: var(--accento); }
 .voce.totale { font-size: 1.2rem; border-top: 2px solid var(--bordo-tasto); }
 .voce.totale strong { font-size: 1.35rem; }
+/* incasso a pezzi: le righe che si toccano (giallo = una parte, verde = tutta) e ciò che è già pagato, barrato */
+.scelte { display: grid; gap: .4rem; }
+.riga-scelta { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 3.2rem; padding: .5rem .8rem; border-radius: 12px; text-align: left; }
+div.riga-scelta { border: 1px dashed var(--bordo); }
+.riga-scelta .nome-riga { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; }
+.riga-scelta .numero { margin-left: auto; flex: 0 0 auto; }
+.riga-scelta .conta { min-width: 3.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.riga-scelta.scelta-parte { background: var(--giallo); border-color: var(--giallo); color: var(--sopra-pieno); }
+.riga-scelta.scelta-tutta { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
+.riga-scelta.scelta-parte .varianti, .riga-scelta.scelta-tutta .varianti, .riga-scelta.scelta-parte .nota, .riga-scelta.scelta-tutta .nota { color: inherit; }
+.pagato { opacity: .6; } .pagato s { text-decoration-thickness: 2px; }
+.riga.pagato { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: baseline; }
+.somma-incasso { display: flex; justify-content: space-between; align-items: baseline; margin: 1rem 0 0; font-size: 1.1rem; }
+.somma-incasso strong { font-size: 1.6rem; }
 /* lo schermo della comanda: piatti e comanda affiancati, ognuno scorre per conto suo, la pagina no */
 .pos-pagina main:has(.comanda-corpo) { padding-bottom: 0; }
 .comanda-corpo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); grid-template-rows: minmax(0, 1fr); gap: .8rem; min-height: 0; overflow: hidden; }
