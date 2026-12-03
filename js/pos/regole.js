@@ -381,6 +381,41 @@ export function promemoria(conto) {
   return out;
 }
 
+// Il disegnino di un omaggio, dal suo testo: calici, dolce, caffè… Se non si capisce, un regalo.
+export function simboloOmaggio(testo) {
+  const t = String(testo || "").toLocaleLowerCase("it");
+  if (/prosecc|calic|bollicin|spumant|brindisi/.test(t)) return "🥂";
+  if (/spritz|cocktail|aperitiv/.test(t)) return "🍹";
+  if (/dolc|dessert|tiramis|bab[aà]|tort/.test(t)) return "🍰";
+  if (/caff|amaro|limoncell/.test(t)) return "☕";
+  return "🎁";
+}
+// Ciò che si vede sul tavolo in sala senza aprirlo:
+//   pallino  "thefork" (verde) = viene da TheFork; "nostro" (giallo) = prenotazione, buono o sconto nostri; null = niente
+//   sconto   { testo: "50%", forte } = lo sconto che c'è DAVVERO sul conto (forte = dal 50% in su: si scrive in rosso, sotto in giallo)
+//   omaggi   i disegnini di ciò che gli spetta in omaggio (prosecco di benvenuto, regalo ancora da usare, buoni-omaggio usati)
+export function segniTavolo(conto) {
+  const p = conto && conto.prenotazione, s = conto && conto.sconto, buoni = (conto && conto.buoni) || [];
+  const thefork = (p && p.tipo === "thefork") || (s && s.motivo === "thefork");
+  const omaggi = [];
+  const metti = (simbolo) => { if (omaggi.indexOf(simbolo) < 0) omaggi.push(simbolo); };
+  if (p && p.benvenuto > 0) metti("🥂");
+  if (p && p.regalo && !buoni.some((b) => b.codice === p.regalo.codice) && !/\d\s*%/.test(p.regalo.testo || "")) metti(simboloOmaggio(p.regalo.testo));
+  buoni.forEach((b) => { if (!/\d\s*%/.test(b.testo || "")) metti(simboloOmaggio(b.testo)); });
+  return {
+    pallino: thefork ? "thefork" : (p || s || buoni.length ? "nostro" : null),
+    sconto: s && s.percento > 0 ? { testo: String(s.percento).replace(".", ",") + "%", forte: s.percento >= 50 } : null,
+    omaggi: omaggi,
+  };
+}
+// Un tavolo con più conti (raro): i segni di tutti, TheFork e lo sconto più alto in vista.
+export function segniDelTavolo(contiDelTavolo) {
+  const tutti = (contiDelTavolo || []).map(segniTavolo), omaggi = [];
+  tutti.forEach((x) => x.omaggi.forEach((o) => { if (omaggi.indexOf(o) < 0) omaggi.push(o); }));
+  const sconti = tutti.map((x) => x.sconto).filter(Boolean).sort((a, b) => parseFloat(b.testo) - parseFloat(a.testo));
+  return { pallino: tutti.some((x) => x.pallino === "thefork") ? "thefork" : (tutti.some((x) => x.pallino) ? "nostro" : null), sconto: sconti[0] || null, omaggi: omaggi };
+}
+
 // Lo sconto pronto da scrivere nel registro. Quello di TheFork prevale: se c'è, un altro non si mette.
 export function datiSconto(conto, motivo, percento, persone) {
   const p = Math.round(Number(percento) * 100) / 100;

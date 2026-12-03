@@ -445,6 +445,15 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tavolo.occupato.attesa-2, .tavolo.occupato.attesa-3, .tavolo.occupato.caffe { border-width: 3px; }
 .tavolo .stato-turno { font-size: .78rem; font-weight: 700; }
 .tavolo { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+/* sconti e omaggi a colpo d'occhio: pallino nell'angolo del tavolo, sconto scritto, disegnini degli omaggi */
+.tavolo { position: relative; }
+.pallino-tavolo { position: absolute; top: .35rem; right: .35rem; width: .95rem; height: .95rem; border-radius: 50%; border: 2px solid #0b0e11; }
+.pallino-tavolo.thefork, .pallino.thefork { background: #2ecc71; }
+.pallino-tavolo.nostro, .pallino.nostro { background: #ffd23f; }
+.segni-tavolo { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .25rem; }
+.segno-sconto { background: #0b0e11; color: #ffd23f; font-weight: 800; font-size: .95rem; padding: .05rem .4rem; border-radius: 8px; }
+.segno-sconto.forte { color: #ff5a4f; }
+.segno-omaggio { font-size: 1.05rem; line-height: 1; }
 .legenda { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-size: .85rem; margin: .5rem 0 0; }
 .pallino { width: .9rem; height: .9rem; border-radius: 50%; display: inline-block; margin-left: .5rem; }
 .pallino.attesa-2 { background: var(--turno-2); } .pallino.attesa-3 { background: var(--turno-3); } .pallino.caffe { background: var(--caffe); }

@@ -835,11 +835,18 @@ async function vistaSala() {
     const stato = occupato ? regole.statoTurnoTavolo(x.conti) : "";
     const daChiamare = occupato ? x.conti.find((k) => regole.turnoDaChiamare(k)) || c : null;
     const soldi = x.conti.reduce((n, k) => n + cifre(k).totale, 0);
+    const segni = occupato ? regole.segniDelTavolo(x.conti) : null;
     const tasto = h("button", { type: "button", class: "tavolo " + (occupato ? "occupato " + stato : "libero") + (x.conti.length > 1 ? " doppio" : "") },
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
       occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (soldi ? " · " + soldi.toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null),
-      NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null);
+      NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null,
+      // Chi ha uno sconto o un omaggio si vede senza aprire il tavolo: pallino nell'angolo (verde TheFork, giallo nostri),
+      // lo sconto scritto (rosso dal 50% in su, giallo sotto) e i disegnini degli omaggi.
+      segni && segni.pallino ? h("span", { class: "pallino-tavolo " + segni.pallino, role: "img", "aria-label": segni.pallino === "thefork" ? "TheFork" : "Prenotazione o buono nostro" }) : null,
+      segni && (segni.sconto || segni.omaggi.length) ? h("span", { class: "segni-tavolo" },
+        segni.sconto ? h("span", { class: "segno-sconto" + (segni.sconto.forte ? " forte" : "") }, segni.sconto.testo) : null,
+        segni.omaggi.map((o) => h("span", { class: "segno-omaggio" }, o))) : null);
     return conToccoLungo(tasto, () => {
       if (!occupato) return apriTavolo(t);
       if (x.conti.length === 1) { contoAperto = c.id; vista = "conto"; return disegna(); }
@@ -852,7 +859,9 @@ async function vistaSala() {
       h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
       h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
     h("p", { class: "legenda" }, h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
-      h("span", { class: "pallino caffe" }), "al caffè", h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),
+      h("span", { class: "pallino caffe" }), "al caffè",
+      h("span", { class: "pallino thefork" }), "TheFork", h("span", { class: "pallino nostro" }), "prenotazione o buono nostro",
+      h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),
     s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => h("button", { type: "button", class: z === zona ? "qui primario" : "", onclick: () => { zona = z; disegna(); } }, z))) : null,
     h("div", { class: "griglia-tavoli" }, s.tavoli.filter((x) => (x.tavolo.zona || "Sala") === zona).map(tessera)),
     s.orfani.length ? [h("h3", {}, "Conti aperti su tavoli spenti"), h("div", { class: "griglia-tavoli" }, s.orfani.map((c) =>
