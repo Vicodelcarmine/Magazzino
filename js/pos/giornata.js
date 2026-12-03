@@ -1,0 +1,133 @@
+// La giornata di cassa: apertura, cassetto, chiusura. Solo logica, come regole.js.
+//
+// Anche qui niente è scritto a parte: la giornata si RICAVA dal registro. Tre righe la scandiscono:
+//   cassa_aperta    { fondo }                         chi apre scrive quanto c'è nel cassetto
+//   cassa_movimento { verso, importo, motivo }        soldi tolti dal cassetto («prelievo») o messi («versamento»)
+//   cassa_chiusa    { automatica, contati, … }        la chiusura, con il riepilogo com'era in quel momento
+// Una giornata va dalla chiusura precedente alla sua chiusura: un tavolo incassato all'una di notte conta
+// per la sera prima. Finché la cassa nuova è in prova l'apertura NON è obbligatoria: senza, la cassa avvisa e basta.
+import * as regole from "./regole.js";
+
+const soldi = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
+const datiDi = (e) => { if (e && typeof e.dati === "object" && e.dati) return e.dati; try { return JSON.parse((e && e.dati) || "{}") || {}; } catch (x) { return {}; } };
+
+export const MOTIVI_CASSETTO = { prelievo: ["Pagamento a un fornitore", "Spesa per il locale", "Versamento in banca", "Mance al personale"], versamento: ["Cambio moneta", "Mancia lasciata in cassa", "Rimessi soldi presi prima"] };
+
+// La giornata in corso: ciò che è successo dopo l'ultima chiusura.
+//   da        = momento dell'ultima chiusura (0 = mai chiusa)
+//   apertura  = { il, da (chi), fondo } se qualcuno ha aperto la cassa, altrimenti null
+//   inizio    = quando è cominciata davvero: l'apertura, o la prima cosa successa in cassa
+//   movimenti = prelievi e versamenti
+//   ultima    = l'ultima chiusura (per sapere se era automatica: allora il cassetto va ricontato)
+export function inCorso(eventi) {
+  const tutti = regole.inOrdine((eventi || []).slice());
+  let ultima = null;
+  tutti.forEach((e) => { if (e.tipo === "cassa_chiusa") ultima = e; });
+  const da = ultima ? tempo(ultima.avvenuto_il) : 0;
+  const dopo = tutti.filter((e) => tempo(e.avvenuto_il) > da);
+  const ap = dopo.find((e) => e.tipo === "cassa_aperta");
+  const prima = dopo.find((e) => e.tipo !== "cassa_chiusa");
+  return {
+    da: da,
+    apertura: ap ? { il: ap.avvenuto_il, da: ap.persona_nome || "", fondo: soldi(datiDi(ap).fondo) } : null,
+    inizio: ap ? tempo(ap.avvenuto_il) : (prima ? tempo(prima.avvenuto_il) : 0),
+    movimenti: dopo.filter((e) => e.tipo === "cassa_movimento").map((e) => { const d = datiDi(e); return { verso: d.verso === "versamento" ? "versamento" : "prelievo", importo: soldi(d.importo), motivo: d.motivo || "", il: e.avvenuto_il, da: e.persona_nome || "" }; }),
+    ultima: ultima ? Object.assign({ il: ultima.avvenuto_il, da: ultima.persona_nome || "" }, datiDi(ultima)) : null,
+  };
+}
+
+// Cosa è successo in cassa fra due momenti (da escluso, a compreso): incassi per modo di pagamento, e ciò che
+// il titolare vuole tenere d'occhio — conti annullati, righe tolte dopo l'invio, sconti, omaggi.
+export function riepilogo(eventi, da, a) {
+  const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
+  const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0,
+    annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 } };
+  regole.conti(eventi).forEach((c) => {
+    if (c.stato !== "incassato" || !dentro(c.chiuso_il)) return;
+    const i = c.incasso || {};
+    out.conti += 1;
+    out.coperti += Math.max(0, Math.round(Number(i.coperti) || 0));
+    out.sconti = soldi(out.sconti + ((i.sconto && i.sconto.importo) || 0));
+    out.omaggi = soldi(out.omaggi + (i.omaggi || 0));
+    (Array.isArray(i.pagamenti) ? i.pagamenti : []).forEach((p) => {
+      const modo = out.incassi[p.modo] == null ? "contanti" : p.modo;
+      out.incassi[modo] = soldi(out.incassi[modo] + p.importo);
+      out.totale = soldi(out.totale + p.importo);
+      if (regole.NON_FISCALI.indexOf(p.modo) >= 0) out.nonFiscale = soldi(out.nonFiscale + p.importo);
+    });
+  });
+  (eventi || []).forEach((e) => {
+    if (!dentro(e.avvenuto_il)) return;
+    const d = datiDi(e);
+    if (e.tipo === "conto_annullato") { out.annullati.quanti += 1; out.annullati.valore = soldi(out.annullati.valore + (d.valeva || 0)); }
+    if (e.tipo === "riga_tolta") { out.tolte.quante += Math.max(1, Math.round(Number(d.qta) || 1)); out.tolte.valore = soldi(out.tolte.valore + (d.valeva || 0)); }
+  });
+  return out;
+}
+
+// Quanti contanti dovrebbero esserci nel cassetto: fondo + incassi in contanti + versamenti − prelievi.
+export function cassetto(giornata, r) {
+  const fondo = giornata.apertura ? giornata.apertura.fondo : 0;
+  const versamenti = soldi(giornata.movimenti.filter((m) => m.verso === "versamento").reduce((s, m) => s + m.importo, 0));
+  const prelievi = soldi(giornata.movimenti.filter((m) => m.verso === "prelievo").reduce((s, m) => s + m.importo, 0));
+  return { fondo: fondo, contanti: r.incassi.contanti, versamenti: versamenti, prelievi: prelievi, attesi: soldi(fondo + r.incassi.contanti + versamenti - prelievi) };
+}
+
+// I tavoli ancora aperti: finché ce ne sono la giornata non si chiude, né a mano né da sola.
+export function tavoliAperti(eventi) {
+  return Array.from(regole.conti(eventi).values()).filter((c) => c.stato === "aperto").map((c) => c.tavolo);
+}
+
+// Le 02:00 (ora del dispositivo) che seguono un momento: è quando la giornata cominciata allora va chiusa.
+export function scadenza(inizio) {
+  const d = new Date(inizio);
+  const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 2, 0, 0, 0).getTime();
+  return s > inizio ? s : s + 86400000;
+}
+// La giornata in corso va chiusa da sola? Sì se è cominciata, sono passate le sue 02:00 e non ci sono tavoli aperti.
+// Vale anche il giorno dopo: se alle 02:00 non c'era nessuna cassa accesa, la chiude la prima che si accende.
+export function daChiudereDaSola(eventi, adesso) {
+  const g = inCorso(eventi);
+  if (!g.inizio || adesso < scadenza(g.inizio)) return false;
+  return tavoliAperti(eventi).length === 0;
+}
+
+function importo(v, nome) {
+  const n = typeof v === "number" ? v : Number(String(v == null ? "" : v).trim().replace(",", "."));
+  if (String(v == null ? "" : v).trim() === "" || Number.isNaN(n) || n < 0 || n > 100000) throw new Error(nome + ": scrivi una cifra.");
+  return soldi(n);
+}
+export function datiApertura(fondo) { return { fondo: importo(fondo, "Contanti nel cassetto") }; }
+export function datiMovimento(verso, quanto, motivo) {
+  if (verso !== "prelievo" && verso !== "versamento") throw new Error("Scegli se i soldi escono o entrano.");
+  const n = importo(quanto, "Importo");
+  if (!(n > 0)) throw new Error("L'importo deve essere più di zero.");
+  if (!String(motivo || "").trim()) throw new Error("Scegli o scrivi il motivo.");
+  return { verso: verso, importo: n, motivo: String(motivo).trim().slice(0, 80) };
+}
+// I dati della chiusura. contati = i contanti contati nel cassetto; null = chiusura automatica (non verificati).
+export function datiChiusura(eventi, adesso, contati) {
+  const aperti = tavoliAperti(eventi);
+  if (aperti.length) throw new Error("Ci sono ancora tavoli aperti (" + aperti.join(", ") + "): la giornata si chiude quando sono tutti incassati o annullati.");
+  const g = inCorso(eventi), r = riepilogo(eventi, g.da, adesso), k = cassetto(g, r);
+  const automatica = contati == null;
+  const visti = automatica ? null : importo(contati, "Contanti contati");
+  return Object.assign({ automatica: automatica, aperta_il: g.apertura ? g.apertura.il : null, aperta_da: g.apertura ? g.apertura.da : "",
+    cassetto: k, contati: visti, differenza: automatica ? null : soldi(visti - k.attesi), movimenti: g.movimenti }, r);
+}
+
+// Le giornate già chiuse, dalla più recente: ognuna con ciò che fu scritto alla chiusura.
+export function chiuse(eventi) {
+  return regole.inOrdine((eventi || []).filter((e) => e.tipo === "cassa_chiusa")).reverse()
+    .map((e) => Object.assign({ id: e.id, il: e.avvenuto_il, da: e.persona_nome || "" }, datiDi(e)));
+}
+// L'identità della chiusura AUTOMATICA di una giornata: sempre la stessa, da qualunque dispositivo. Così se due
+// casse accese chiudono nello stesso minuto, nel registro resta una chiusura sola.
+export async function idChiusuraAutomatica(ristoranteId, inizio, cripto) {
+  const c = cripto || crypto.subtle;
+  const b = new Uint8Array(await c.digest("SHA-256", new TextEncoder().encode("chiusura-automatica|" + ristoranteId + "|" + scadenza(inizio))));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;   // forma di un'identità valida
+  const h = Array.from(b.slice(0, 16)).map((x) => x.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20, 32);
+}

@@ -127,6 +127,9 @@ export const EVENTI = {
   prenotazione_abbinata: "Prenotazione abbinata al tavolo",
   buono_usato: "Buono o premio usato",
   prenotazione_tolta: "Prenotazione tolta dal tavolo",
+  cassa_aperta: "Cassa aperta",
+  cassa_movimento: "Soldi tolti o messi nel cassetto",
+  cassa_chiusa: "Chiusura di giornata",
 };
 
 // ----- le righe della comanda -----
@@ -635,6 +638,11 @@ export function descrivi(e) {
   if (e.tipo === "preconto_stampato") return "Preconto del " + tav + (d.totale ? ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " €" : "");
   if (e.tipo === "sconto_messo") return "Sconto sul " + tav + ": " + (d.etichetta || "?") + (Number(d.persone) > 0 ? " per " + d.persone + " persone" : "");
   if (e.tipo === "prenotazione_abbinata") return "Prenotazione sul " + tav + ": " + [d.ora, d.nome, d.persone ? d.persone + " persone" : ""].filter(Boolean).join(" · ") + (d.tipo === "thefork" ? " (TheFork)" : "");
+  const euroTesto = (n) => soldi(n).toFixed(2).replace(".", ",") + " €";
+  if (e.tipo === "cassa_aperta") return "Cassa aperta: nel cassetto " + euroTesto(d.fondo);
+  if (e.tipo === "cassa_movimento") return (d.verso === "versamento" ? "Messi nel cassetto " : "Tolti dal cassetto ") + euroTesto(d.importo) + (d.motivo ? " — " + d.motivo : "");
+  if (e.tipo === "cassa_chiusa") return "Chiusura di giornata" + (d.automatica ? " AUTOMATICA (contanti non verificati)" : "") + ": incasso " + euroTesto(d.totale)
+    + (d.automatica ? "" : ", contanti contati " + euroTesto(d.contati) + (Math.abs(Number(d.differenza) || 0) >= 0.01 ? " (differenza " + (d.differenza > 0 ? "+" : "−") + euroTesto(Math.abs(d.differenza)) + ")" : " (tornano)"));
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");
@@ -653,6 +661,11 @@ export function descrivi(e) {
 
 // L'evento pronto da scrivere. chi = la persona entrata col codice; autorizza = chi ha messo il suo codice
 // per permetterlo (se serviva).
+// Una riga che non ha fatto nessuno (la chiusura automatica): resta scritto che è stata la cassa.
+export function eventoAutomatico(tipo, dati, quando) {
+  if (!EVENTI[tipo]) throw new Error("Tipo di evento sconosciuto: " + tipo);
+  return { conto_id: null, tipo: tipo, dati: JSON.stringify(dati || {}), persona_id: null, persona_nome: "automatica", autorizza_id: null, avvenuto_il: quando || new Date().toISOString() };
+}
 export function evento(tipo, contoId, dati, chi, autorizza, quando) {
   if (!EVENTI[tipo]) throw new Error("Tipo di evento sconosciuto: " + tipo);
   if (!chi || !chi.id) throw new Error("Manca chi sta usando la cassa.");

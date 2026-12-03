@@ -16,6 +16,7 @@ import * as regole from "./regole.js";
 import { vistaConto, leggiBozza } from "./comanda.js";
 import { euro } from "../numeri.js";
 import * as portaMenu from "./porta-menu.js";
+import * as giornata from "./giornata.js";
 import * as stampa from "./stampa.js";
 
 const radice = document.getElementById("app");
@@ -65,6 +66,7 @@ setInterval(() => {
   // Mai due ridisegni automatici accavallati: se uno è ancora in corso (rete lenta) il successivo lo scarterebbe,
   // e lo schermo non si aggiornerebbe mai.
   if (chi && !disegnando && (vista === "sala" || (vista === "conto" && inStampa)) && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
+  controllaChiusura();
 }, 5000);
 let ultimoRinfresco = 0;
 
@@ -851,13 +853,152 @@ function testata() {
     st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
     nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null,
     h("span", { class: "chi" }, "👤 " + chi.nome),
+    h("button", { type: "button", onclick: foglioCassa }, "💰 Cassa"),
     regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
     h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
+}
+
+// ----- la giornata di cassa: apertura, cassetto, chiusura (vedi giornata.js) -----
+const oraGiorno = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+// Le cifre di una giornata (in corso o chiusa), sempre scritte allo stesso modo.
+function vociGiornata(r, k) {
+  return [
+    h("ul", { class: "voci" },
+      h("li", { class: "voce" }, h("span", {}, "Contanti"), h("strong", {}, euro(r.incassi.contanti))),
+      h("li", { class: "voce" }, h("span", {}, "Carta"), h("strong", {}, euro(r.incassi.carta))),
+      r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Amici (offerto, non fiscale)"), h("strong", {}, euro(r.incassi.amici))) : null,
+      h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale)))),
+    h("ul", { class: "voci" },
+      h("li", { class: "voce" }, h("span", {}, "Sconti dati"), h("strong", {}, euro(r.sconti))),
+      h("li", { class: "voce" }, h("span", {}, "Omaggi"), h("strong", {}, euro(r.omaggi))),
+      h("li", { class: "voce" }, h("span", {}, "Righe tolte dopo l'invio: " + r.tolte.quante), h("strong", { class: r.tolte.quante ? "rosso" : "" }, euro(r.tolte.valore))),
+      h("li", { class: "voce" }, h("span", {}, "Conti annullati: " + r.annullati.quanti), h("strong", { class: r.annullati.quanti ? "rosso" : "" }, euro(r.annullati.valore)))),
+    h("ul", { class: "voci" },
+      h("li", { class: "voce" }, h("span", {}, "Nel cassetto all'apertura"), h("strong", {}, euro(k.fondo))),
+      h("li", { class: "voce" }, h("span", {}, "+ incassi in contanti"), h("strong", {}, euro(k.contanti))),
+      k.versamenti ? h("li", { class: "voce" }, h("span", {}, "+ soldi messi nel cassetto"), h("strong", {}, euro(k.versamenti))) : null,
+      k.prelievi ? h("li", { class: "voce" }, h("span", {}, "− soldi tolti dal cassetto"), h("strong", {}, euro(k.prelievi))) : null,
+      h("li", { class: "voce totale" }, h("span", {}, "Contanti che devono esserci"), h("strong", {}, euro(k.attesi))))];
+}
+async function foglioCassa() {
+  const eventi = await ctx.dati.eventiCassa(), g = giornata.inCorso(eventi), adesso = Date.now();
+  const vede = regole.puo(chi, "chiusura");
+  const r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r), aperti = giornata.tavoliAperti(eventi);
+  foglio("Cassa di oggi",
+    h("p", {}, g.apertura ? h("strong", {}, "Aperta " + oraGiorno(g.apertura.il) + " da " + (g.apertura.da || "?") + ".") : h("strong", {}, "Non ancora aperta.")),
+    g.apertura ? null : h("p", { class: "nota" }, "Per ora la cassa lavora lo stesso. Aprendola si scrive quanto c'è nel cassetto, e alla chiusura i contanti si possono controllare."),
+    g.ultima && g.ultima.automatica && !g.apertura ? h("p", { class: "nota avviso" }, "L'ultima chiusura è stata automatica (" + oraGiorno(g.ultima.il) + "): i contanti non sono stati verificati. Aprendo la cassa conta il cassetto.") : null,
+    // Le cifre le vede solo chi può fare la chiusura; gli altri vedono soltanto se la cassa è aperta.
+    vede ? vociGiornata(r, k) : h("p", { class: "nota" }, "Incassi e contanti li vede chi ha il permesso di aprire e chiudere la cassa."),
+    g.movimenti.length && vede ? h("ul", { class: "lista" }, g.movimenti.map((m) => h("li", { class: "riga" }, h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, ora(m.il) + " · " + m.da)))) : null,
+    aperti.length ? h("p", { class: "nota" }, "Tavoli ancora aperti: " + aperti.join(", ") + ". La giornata si chiude quando sono tutti incassati o annullati.") : null,
+    h("div", { class: "azioni colonna" },
+      g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
+      h("button", { type: "button", onclick: movimentoCassetto }, "↕︎ Soldi tolti o messi nel cassetto"),
+      h("button", { type: "button", class: g.inizio && !aperti.length ? "primario" : "", disabled: !g.inizio, onclick: chiudiGiornata }, "🔒 Chiudi la giornata")));
+}
+function apriCassa() {
+  conPermesso("chiusura", "Aprire la cassa", (autorizza) => {
+    const fondo = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti nel cassetto" });
+    const errore = h("p", { class: "errore", role: "alert" });
+    foglio("Apri la cassa",
+      h("p", { class: "nota" }, "Conta i contanti che ci sono adesso nel cassetto e scrivili: è da qui che a fine serata si controlla se i conti tornano."),
+      h("form", { onsubmit: (ev) => { ev.preventDefault(); let dati; try { dati = giornata.datiApertura(fondo.value); } catch (e) { errore.textContent = e.message; return; }
+        scrivi(regole.evento("cassa_aperta", null, dati, chi, autorizza)); } },
+        h("label", {}, h("span", { class: "etichetta" }, "Contanti nel cassetto"), fondo), errore,
+        h("button", { type: "submit", class: "primario grande" }, "Apri la cassa")));
+    setTimeout(() => fondo.focus(), 0);
+  });
+}
+function movimentoCassetto() {
+  conPermesso("chiusura", "Togliere o mettere soldi nel cassetto", (autorizza) => {
+    let verso = "prelievo", motivo = "";
+    const quanto = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Importo" });
+    const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo", maxlength: "80" });
+    const errore = h("p", { class: "errore", role: "alert" });
+    const corpo = h("div", {});
+    const ridisegna = () => corpo.replaceChildren(h("div", {},
+      h("div", { class: "dose" }, [["prelievo", "− Tolgo soldi"], ["versamento", "+ Metto soldi"]].map(([v, t]) => h("button", { type: "button", class: "spia" + (verso === v ? " accesa" : ""), onclick: () => { verso = v; motivo = ""; ridisegna(); } }, t))),
+      h("label", {}, h("span", { class: "etichetta" }, "Quanto"), quanto),
+      h("h4", {}, "Perché?"),
+      h("div", { class: "dose" }, giornata.MOTIVI_CASSETTO[verso].map((m) => h("button", { type: "button", class: "spia" + (motivo === m ? " accesa" : ""), onclick: () => { motivo = m; altro.value = ""; ridisegna(); } }, m))),
+      altro, errore,
+      h("button", { type: "button", class: "primario grande", onclick: () => { let dati; try { dati = giornata.datiMovimento(verso, quanto.value, String(altro.value).trim() || motivo); } catch (e) { errore.textContent = e.message; return; }
+        scrivi(regole.evento("cassa_movimento", null, dati, chi, autorizza)); } }, "Segna")));
+    ridisegna();
+    foglio("Soldi nel cassetto", corpo);
+  });
+}
+function chiudiGiornata() {
+  conPermesso("chiusura", "Chiudere la giornata", async (autorizza) => {
+    const eventi = await ctx.dati.eventiCassa(), aperti = giornata.tavoliAperti(eventi);
+    if (aperti.length) return foglio("Chiudi la giornata", h("p", { class: "errore", role: "alert" }, "Ci sono ancora tavoli aperti: " + aperti.join(", ") + "."),
+      h("p", { class: "nota" }, "La giornata si chiude quando sono tutti incassati o annullati. Se serve, la chiusura si fa domani."));
+    const g = giornata.inCorso(eventi), adesso = Date.now(), r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r);
+    const contati = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti contati" });
+    const esito = h("p", { class: "somma-incasso" }), errore = h("p", { class: "errore", role: "alert" });
+    const confronta = () => {
+      const n = Number(String(contati.value).trim().replace(",", "."));
+      if (String(contati.value).trim() === "" || Number.isNaN(n)) return esito.replaceChildren();
+      const d = Math.round((n - k.attesi) * 100) / 100;
+      esito.replaceChildren(h("span", {}, Math.abs(d) < 0.01 ? "I contanti tornano" : (d > 0 ? "Ci sono soldi in più" : "Mancano soldi")), h("strong", { class: Math.abs(d) < 0.01 ? "" : "rosso" }, Math.abs(d) < 0.01 ? "✓" : euro(Math.abs(d))));
+    };
+    contati.addEventListener("input", confronta);
+    foglio("Chiudi la giornata",
+      g.apertura ? null : h("p", { class: "nota avviso" }, "La cassa oggi non era stata aperta: il cassetto di partenza vale zero, quindi il controllo dei contanti conta solo gli incassi."),
+      vociGiornata(r, k),
+      h("label", {}, h("span", { class: "etichetta" }, "Contanti contati nel cassetto"), contati), esito, errore,
+      h("button", { type: "button", class: "primario grande", onclick: async (ev) => {
+        const tasto = ev.currentTarget; tasto.disabled = true;
+        let dati; try { dati = giornata.datiChiusura(await ctx.dati.eventiCassa(), Date.now(), contati.value); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
+        const ok = await scrivi(regole.evento("cassa_chiusa", null, dati, chi, autorizza));
+        if (ok) { avviso = "Giornata chiusa: incasso " + euro(dati.totale) + (Math.abs(dati.differenza) < 0.01 ? ", i contanti tornano." : ", differenza di contanti " + euro(Math.abs(dati.differenza)) + (dati.differenza > 0 ? " in più." : " in meno.")); disegna(); }
+      } }, "Chiudi la giornata"),
+      h("p", { class: "nota" }, "Resta nel registro col tuo nome. La chiusura fiscale, per ora, si fa ancora sulla cassa di adesso."));
+    setTimeout(() => contati.focus(), 0);
+  });
+}
+// Dopo le 02:00 la giornata si chiude da sola: prima un avviso di un minuto, poi la chiusura «automatica, contanti
+// non verificati». Con tavoli ancora aperti non parte. Vale anche su una cassa ferma al tastierino.
+let chiusuraGuardataIl = 0, chiusuraRimandataA = 0, contoAllaRovescia = null;
+async function controllaChiusura() {
+  if (!ctx || contoAllaRovescia || Date.now() - chiusuraGuardataIl < 30000 || Date.now() < chiusuraRimandataA) return;
+  chiusuraGuardataIl = Date.now();
+  let eventi;
+  try { eventi = await ctx.dati.eventiCassa(); } catch (e) { return; }
+  if (!ctx || contoAllaRovescia || !giornata.daChiudereDaSola(eventi, Date.now())) return;
+  let restano = 60;
+  const quanto = h("strong", { class: "codice-grande" }, "60");
+  const ferma = () => { clearInterval(contoAllaRovescia); contoAllaRovescia = null; };
+  foglio("Sono passate le 02:00",
+    h("p", {}, "La giornata di cassa non è stata chiusa. Fra un minuto la chiudo io, segnata «automatica, contanti non verificati»."),
+    quanto,
+    h("div", { class: "azioni colonna" },
+      chi ? h("button", { type: "button", class: "primario", onclick: () => { ferma(); chiusuraRimandataA = Date.now() + 5 * 60000; chiudiGiornata(); } }, "Faccio io la chiusura, contando i contanti") : null,
+      h("button", { type: "button", onclick: () => { ferma(); chiusuraRimandataA = Date.now() + 30 * 60000; chiudiFoglio(); } }, "Non ancora: richiedimelo fra mezz'ora")));
+  const mioFoglio = foglioAperto;
+  contoAllaRovescia = setInterval(async () => {
+    if (foglioAperto !== mioFoglio) { ferma(); chiusuraRimandataA = Date.now() + 5 * 60000; return; }   // finestra chiusa a mano: si riprova fra poco
+    restano -= 1; quanto.textContent = String(Math.max(0, restano));
+    if (restano > 0) return;
+    ferma();
+    try {
+      const freschi = await ctx.dati.eventiCassa();
+      if (giornata.daChiudereDaSola(freschi, Date.now())) {
+        const g = giornata.inCorso(freschi);
+        const ev = Object.assign(regole.eventoAutomatico("cassa_chiusa", giornata.datiChiusura(freschi, Date.now(), null)), { id: await giornata.idChiusuraAutomatica(ctx.ristorante.id, g.inizio) });
+        await ctx.dati.registraEvento(ev, dispositivo());
+        avviso = "Giornata chiusa in automatico: i contanti non sono stati verificati. Alla prossima apertura conta il cassetto.";
+      }
+    } catch (e) { if (!(e && e.tipo === "doppione")) avviso = "Non sono riuscito a chiudere la giornata in automatico: " + ((e && e.message) || "errore") + "."; }
+    chiudiFoglio(); disegna();
+  }, 1000);
 }
 
 async function vistaSala() {
   const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
   const s = regole.sala(tavoli, eventi);
+  const giorno = giornata.inCorso(eventi);
   if (!s.tavoli.length) return [vuoto("Ancora nessun tavolo. Si creano dal magazzino, alla pagina Sala.")];
   if (zona == null || s.zone.indexOf(zona) < 0) zona = s.zone[0];
   const tessera = (x) => {
@@ -886,6 +1027,8 @@ async function vistaSala() {
     }, () => { if (occupato) foglioTurno(t, daChiamare); });
   };
   return [
+    // In prova l'apertura non è obbligatoria: la cassa lo ricorda e basta.
+    giorno.apertura ? null : h("p", { class: "nota avviso riga-avviso" }, "La cassa di oggi non è stata aperta.", h("button", { type: "button", class: "leggero", onclick: apriCassa }, "Apri la cassa")),
     h("ul", { class: "voci in-riga" },
       h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
       h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
