@@ -54,6 +54,14 @@ export async function sala(ctx, ridisegna) {
           ctx.ristorante.sconto_categorie = r.sconto_categorie; fattoOra = "Categorie degli sconti salvate."; ridisegna();
         })),
     h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, "Magazzino: chi scarica le vendite"), h("span", { class: "bollo " + (ctx.ristorante.cassa_nuova_dal ? "attivo" : "") }, ctx.ristorante.cassa_nuova_dal ? "la cassa nuova" : "la cassa vecchia")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, ctx.ristorante.cassa_nuova_dal
+        ? "Dal " + new Date(ctx.ristorante.cassa_nuova_dal).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " il magazzino scarica ciò che parte dalle comande della cassa nuova, varianti comprese. Le chiusure della cassa vecchia da quel momento non scaricano più (resta il loro incasso)."
+        : "Oggi il magazzino scarica dalle chiusure della cassa vecchia, come sempre, e la cassa nuova non lo tocca. Accendi questo interruttore il giorno in cui la cassa nuova diventa quella vera: da quel momento scarica lei, a ogni comanda inviata, e le chiusure della vecchia non scaricano più, così niente viene contato due volte."),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, ctx.ristorante.cassa_nuova_dal
+        ? h("button", { type: "button", class: "leggero", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(null); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Spento: il magazzino torna a scaricare dalle chiusure della cassa vecchia."; ridisegna(); } }, "Spegni: torna alla cassa vecchia")
+        : h("button", { type: "button", class: "primario", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(new Date().toISOString()); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Acceso: da adesso scarica la cassa nuova."; ridisegna(); } }, "Accendi da adesso: scarica la cassa nuova"))),
+    h("details", { class: "tendina" },
       h("summary", {}, h("strong", {}, "Prenotazioni e buoni dal menu"), h("span", { class: "bollo " + (leggiPorta(ctx.ristorante) ? "attivo" : "") }, leggiPorta(ctx.ristorante) ? "collegato" : "non collegato")),
       h("p", { class: "nota", style: "padding: 0 .8rem" }, "Con questo collegamento la cassa vede le prenotazioni di oggi (nostre e di TheFork), le segna «arrivati», legge e usa i buoni degli agenti e i premi del Club. Serve la «chiave della cassa», che si crea nell'archivio del menu. Sui tablet arrivano nome, ora e numero di persone: mai telefoni."),
       modulo([campo("Chiave della cassa", h("input", { name: "chiave", type: "password", autocomplete: "off", placeholder: leggiPorta(ctx.ristorante) ? "già scritta: riscrivila solo per cambiarla" : "incollala qui" }),

@@ -13,6 +13,7 @@ import { leggiXls } from "./xls.js";
 import * as preventivi from "./preventivi.js";
 import * as pos from "./pos/regole.js";
 import * as stampa from "./pos/stampa.js";
+import { movimentiPerIConti } from "./pos/vendite.js";
 
 export class ErroreDato extends Error {}
 
@@ -759,11 +760,27 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       return archivioVero.modifica("dispositivi", { id: id, ristorante_id: ristoranteId }, c);
     },
 
+    // Tutto ciò che serve al motore dei conti, in una volta. Se l'interruttore è acceso (impostazioni.cassa_nuova_dal),
+    // da quel momento le vendite sono quelle della cassa nuova, ricavate dal suo registro (vedi pos/vendite.js).
     async perIConti(impostazioni) {
       const [articoli, piatti, righe, movimenti, prezzi, fornitori, ordini] = await Promise.all(
         ["articoli", "piatti", "righe_ricetta", "movimenti", "prezzi", "fornitori", "ordini"].map(tutta));
-      return { articoli: articoli, piatti: piatti, righe: righe, movimenti: movimenti, prezzi: prezzi,
+      const dal = impostazioni && impostazioni.cassa_nuova_dal;
+      return { articoli: articoli, piatti: piatti, righe: righe, movimenti: dal ? movimentiPerIConti(movimenti, await tutta("cassa_eventi"), dal) : movimenti, prezzi: prezzi,
         fornitori: fornitori, ordini: ordini, impostazioni: impostazioni || {}, adesso: Date.now() };
+    },
+    // Lo stesso per la cassa, che deve solo sapere le giacenze (per i piatti a cui manca un ingrediente): le quantità
+    // dei movimenti, mai prezzi d'acquisto, fornitori o ordini (un dispositivo della cassa non li può nemmeno leggere).
+    async perLaCassa(impostazioni) {
+      const [articoli, piatti, righe, movimenti, eventi] = await Promise.all(["articoli", "piatti", "righe_ricetta", "movimenti", "cassa_eventi"].map(tutta));
+      return { articoli: articoli, piatti: piatti, righe: righe, movimenti: movimentiPerIConti(movimenti, eventi, impostazioni && impostazioni.cassa_nuova_dal),
+        prezzi: [], fornitori: [], ordini: [], impostazioni: impostazioni || {}, adesso: Date.now() };
+    },
+    // L'interruttore «le vendite le scarica la cassa nuova». quando = momento da cui vale (ISO), null = spento.
+    async salvaScaricoCassa(quando) {
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { cassa_nuova_dal: quando || null });
+      if (!r.length) throw new ErroreDato("Non salvato: forse non hai il permesso.");
+      return r[0];
     },
 
     async caricaEsempio() {

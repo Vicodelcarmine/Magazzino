@@ -524,6 +524,9 @@ nav.categorie { display: flex; gap: .4rem; overflow-x: auto; margin: 0; padding-
 nav.categorie button { white-space: nowrap; flex: 0 0 auto; }
 .griglia-piatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
 .piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
+/* un piatto a cui, secondo il magazzino, manca un ingrediente: rosso, ma si può ordinare lo stesso */
+.piatto-tasto.manca { border-color: #ff5a4f; background: #3a1512; }
+.piatto-tasto .manca-cosa { color: #ff8a80; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; }
 .spia { border-radius: 99px; padding: .45rem .9rem; }
 .spia.accesa { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); font-weight: 700; }
 .foglio h4 { margin: .9rem 0 .35rem; }

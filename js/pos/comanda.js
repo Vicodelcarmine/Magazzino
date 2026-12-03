@@ -8,6 +8,8 @@ import { righeAperte } from "../convalida.js";
 import { aggiuntePer, baseDelPiatto } from "../varianti.js";
 import * as regole from "./regole.js";
 import * as stampa from "./stampa.js";
+import * as vendite from "./vendite.js";
+import * as motore from "../motore.js";
 
 const vero = (x) => x === true || x === 1;
 const chiaveBozza = (contoId) => "pos.bozza." + contoId;
@@ -23,6 +25,8 @@ export function salvaBozza(contoId, righe) {
 
 // La categoria e la ricerca restano quelle scelte mentre si passa da un tavolo all'altro.
 let categoriaScelta = null;
+// L'ultimo conto «a quali piatti manca un ingrediente» (vedi vistaConto).
+let memoMerce = { ristorante: null, eventi: -1, quando: 0, mappa: new Map() };
 
 const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
 
@@ -34,6 +38,18 @@ export async function vistaConto(env) {
   const categorie = Array.from(new Set(vendibili.map((p) => p.categoria || "Senza categoria"))).sort((a, b) => a.localeCompare(b, "it"));
   if (categoriaScelta == null || categorie.indexOf(categoriaScelta) < 0) categoriaScelta = categorie[0] || null;
   const babyPrezzo = ctx.ristorante.baby_prezzo;
+  // A quali piatti manca un ingrediente, secondo il magazzino. È un avviso (il piatto diventa rosso), non un divieto:
+  // si può ordinare lo stesso. Se il conto non riesce (per esempio manca qualche dato), semplicemente niente rosso.
+  // Il conto del magazzino si rifà al più ogni mezzo minuto e dopo ogni comanda inviata: il conto del tavolo deve restare svelto.
+  let senzaMerce = new Map();
+  try {
+    const eventiVisti = (await ctx.dati.eventiCassa()).length;
+    if (memoMerce.ristorante !== ctx.ristorante.id || memoMerce.eventi !== eventiVisti || Date.now() - memoMerce.quando > 30000) {
+      memoMerce = { ristorante: ctx.ristorante.id, eventi: eventiVisti, quando: Date.now(),
+        mappa: vendite.piattiSenzaMerce(motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante)), vendibili) };
+    }
+    senzaMerce = memoMerce.mappa;
+  } catch (e) { senzaMerce = new Map(); }
   let bozza = leggiBozza(c.id);
   let cerca = "";
 
@@ -151,9 +167,13 @@ export async function vistaConto(env) {
   function disegnaPiatti() {
     const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : vendibili.filter((p) => (p.categoria || "Senza categoria") === categoriaScelta)
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
-    zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => h("button", { type: "button", class: "piatto-tasto", onclick: () => {
-      cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
-    } }, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"))) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
+    zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => {
+      const mancano = senzaMerce.get(p.id);
+      return h("button", { type: "button", class: "piatto-tasto" + (mancano ? " manca" : ""), onclick: () => {
+        cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
+      } }, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"),
+        mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);
+    }) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => h("button", { type: "button", class: !cerca && k === categoriaScelta ? "qui primario" : "",
       onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, k)));
   }
