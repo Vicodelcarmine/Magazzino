@@ -575,7 +575,7 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 /* Le aggiunte: riquadri tutti uguali, in quattro gruppi col loro colore. Quella scelta è piena, con la spunta. */
 .gruppo-aggiunte { --gruppo: #93c5fd; margin-top: .7rem; }
 .gruppo-aggiunte.gruppo-latticini { --gruppo: #fde68a; }
-.gruppo-aggiunte.gruppo-carne { --gruppo: #f87171; }
+.gruppo-aggiunte.gruppo-carne { --gruppo: #c08457; }   /* marrone: il rosso è solo per ciò che manca */
 .gruppo-aggiunte.gruppo-verdure { --gruppo: #4ade80; }
 .gruppo-aggiunte.gruppo-altro { --gruppo: #93c5fd; }
 .gruppo-aggiunte .titolo-gruppo { margin: 0 0 .35rem; font-weight: 800; color: var(--gruppo); }
@@ -583,6 +583,10 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .tasto-aggiunta { min-height: 3.4rem; padding: .4rem .5rem; border-radius: 12px; border: 2px solid var(--gruppo); background: color-mix(in srgb, var(--gruppo) 16%, transparent);
   font-weight: 700; font-size: .95rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .tasto-aggiunta.messa { background: var(--gruppo); color: #0b1220; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gruppo) 45%, transparent); }
+.tasto-aggiunta { display: grid; align-content: center; justify-items: center; gap: .15rem; }
+.tasto-aggiunta.manca { border-color: #ff5a4f; background: #3a1512; }
+.tasto-aggiunta .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .35rem; font-size: .75rem; font-weight: 800; text-transform: uppercase; }
+.tasto-aggiunta.manca.messa { background: var(--gruppo); border-color: #ff5a4f; box-shadow: 0 0 0 3px #ff5a4f; }
 @media (max-width: 699px) { .griglia-aggiunte { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .riga-comanda .numero { flex: 0 0 auto; margin-left: 0; }
 .riga-comanda .nome-riga strong, .riga-comanda .varianti { overflow-wrap: anywhere; }

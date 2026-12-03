@@ -48,7 +48,8 @@ export async function vistaConto(env) {
     const eventiVisti = (await ctx.dati.eventiCassa()).length;
     if (memoMerce.ristorante !== ctx.ristorante.id || memoMerce.eventi !== eventiVisti || Date.now() - memoMerce.quando > 30000) {
       memoMerce = { ristorante: ctx.ristorante.id, eventi: eventiVisti, quando: Date.now(),
-        mappa: vendite.piattiSenzaMerce(motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante)), vendibili) };
+        mappa: // anche per le aggiunte: se la bufala è finita, lo deve dire anche il riquadro «Bufala» fra le aggiunte
+        vendite.piattiSenzaMerce(motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante)), vendibili.concat(piatti.filter((p) => vero(p.aggiunta)))) };
     }
     senzaMerce = memoMerce.mappa;
   } catch (e) { senzaMerce = new Map(); }
@@ -121,8 +122,11 @@ export async function vistaConto(env) {
         tolti.length ? h("div", { class: "dose ingredienti" }, tolti.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : "")))) : null,
         ...gruppi.map((g) => h("div", { class: "gruppo-aggiunte gruppo-" + g.id },
           h("p", { class: "titolo-gruppo" }, h("span", { "aria-hidden": "true" }, g.icona + " "), g.nome),
-          h("div", { class: "griglia-aggiunte" }, g.voci.map((a) => { const messa = st.aggiunte.has(a.id);
-            return h("button", { type: "button", class: "tasto-aggiunta" + (messa ? " messa" : ""), "aria-pressed": messa ? "true" : "false", onclick: () => gira(st.aggiunte, a.id) }, (messa ? "✓ " : "") + a.nome); })))),
+          // Un'aggiunta che secondo il magazzino è finita è rossa, come i piatti: è un avviso, si può mettere lo stesso.
+          h("div", { class: "griglia-aggiunte" }, g.voci.map((a) => { const messa = st.aggiunte.has(a.id), finita = senzaMerce.has(a.id);
+            return h("button", { type: "button", class: "tasto-aggiunta" + (messa ? " messa" : "") + (finita ? " manca" : ""), "aria-pressed": messa ? "true" : "false",
+              "aria-label": a.nome + (finita ? ", secondo il magazzino è finita" : ""), onclick: () => gira(st.aggiunte, a.id) },
+              h("span", {}, (messa ? "✓ " : "") + a.nome), finita ? h("span", { class: "manca-cosa" }, "manca") : null); })))),
         tolti.length || messi.length ? null : h("span", { class: "nota" }, "Nessun ingrediente così.")].filter(Boolean));
     }
     campoIngr.addEventListener("input", () => { cercaIngr = campoIngr.value.trim(); disegnaIngredienti(); });
