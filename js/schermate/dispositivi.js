@@ -1,12 +1,22 @@
 // Dispositivi: i tablet e i telefoni del ristorante collegati alla cassa. Ognuno ha un accesso suo, che vale
 // solo per la cassa; qui il titolare li collega, li rinomina e li spegne (vedi 0027_dispositivi.sql).
 import { h, vuoto, modulo, campo, conConferma } from "../dom.js";
+import { immagineQR } from "../qr.js";
 
 const acceso = (x) => x !== false && x !== 0;
 const quando = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "mai" : d.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
 const oraDi = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
 let fattoOra = "";
 let appena = null;   // { nome, codice }: il codice si vede una volta sola, subito dopo averlo creato
+
+// L'indirizzo che il QR fa aprire: la cassa, con il codice in coda dopo il «#». Quel pezzo il browser non lo
+// spedisce a nessun server, e la cassa lo cancella dall'indirizzo appena l'ha letto.
+export function indirizzoCollega(paginaDiAdesso, codice) {
+  const u = new URL("pos.html", paginaDiAdesso);
+  u.search = "";
+  u.hash = "collega=" + codice;
+  return u.href;
+}
 
 // Cosa dire di un dispositivo: [frase, classe del bollo].
 export function statoDi(d, adesso) {
@@ -48,8 +58,11 @@ export async function pagina(ctx, ridisegna) {
     messaggio ? h("p", { class: "nota" }, "✓ " + messaggio) : null, errore,
     nuovo ? h("div", { class: "scheda" },
       h("p", {}, h("strong", {}, "Codice per «" + nuovo.nome + "». Si vede solo adesso e vale dieci minuti.")),
+      h("p", {}, "Inquadra questo riquadro con la fotocamera del dispositivo: la cassa si apre e si collega da sola."),
+      h("img", { class: "qr", alt: "Codice QR per collegare " + nuovo.nome, src: immagineQR(indirizzoCollega(location.href, nuovo.codice)) }),
+      h("p", { class: "nota" }, "Oppure, senza fotocamera: sul dispositivo apri la cassa e scrivi queste otto cifre."),
       h("span", { class: "codice-grande" }, nuovo.codice.slice(0, 4) + " " + nuovo.codice.slice(4)),
-      h("p", { class: "nota" }, "Sul dispositivo apri la cassa: ti chiede il codice di collegamento. Scrivi queste otto cifre e premi Collega. Da quel momento resta collegato finché non lo spegni tu.")) : null,
+      h("p", { class: "nota" }, "Da quel momento il dispositivo resta collegato finché non lo spegni tu. Non fotografare e non mandare in giro questo riquadro: chi lo inquadra entro dieci minuti si collega al posto tuo.")) : null,
     tutti.length ? tutti.map(scheda) : vuoto("Ancora nessun dispositivo collegato."),
     h("details", Object.assign({ class: "tasto-scheda" }, tutti.length || nuovo ? {} : { open: "" }),
       h("summary", {}, "＋ Collega un dispositivo"),

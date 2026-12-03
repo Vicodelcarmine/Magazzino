@@ -114,7 +114,7 @@ function schermataCollega(detto) {
     } },
       h("label", {}, h("span", { class: "etichetta" }, "Codice di collegamento (otto cifre)"), codice),
       errore, h("div", { class: "azioni" }, tasto)),
-    h("p", { class: "nota" }, "Il codice lo crea il titolare dal magazzino, alla pagina Dispositivi. Vale dieci minuti e una volta sola."),
+    h("p", { class: "nota" }, "Il codice lo crea il titolare dal magazzino, alla pagina Dispositivi: si può inquadrare il QR con la fotocamera oppure scrivere qui le otto cifre. Vale dieci minuti e una volta sola."),
     piu ? h("p", { class: "nota" }, "Archivio: " + CONFIG.archivi[nomeArchivio].nome + ". ",
       Object.keys(CONFIG.archivi).filter((k) => k !== nomeArchivio).map((k) => h("button", { type: "button", class: "leggero", onclick: () => cambia(k) }, "Passa a " + CONFIG.archivi[k].nome))) : null,
     h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () =>
@@ -136,8 +136,27 @@ async function partiDispositivo() {
   blocca();
 }
 
+// Il codice arrivato inquadrando il QR del magazzino (pos.html#collega=12345678). Si legge una volta sola e si
+// toglie subito dall'indirizzo, così non resta nella cronologia e non si riusa ricaricando la pagina.
+function codiceDalQR() {
+  const m = /^#collega=(\d{8})$/.exec(location.hash || "");
+  if (!m) return null;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { location.hash = ""; }
+  return m[1];
+}
+let codiceInArrivo = codiceDalQR();
+
 async function parti() {
   try {
+    if (codiceInArrivo) {
+      const codice = codiceInArrivo; codiceInArrivo = null;
+      // Un dispositivo già collegato resta com'è: per cambiarlo va prima spento dal magazzino.
+      if (!collegato.collegato()) {
+        mostra(h("main", { class: "centro" }, h("h1", {}, "Cassa"), h("p", { class: "sotto" }, "Collego questo dispositivo…")));
+        try { await collegato.collega(codice); }
+        catch (e) { return mostra(schermataCollega(e.tipo === "rete" ? "Non riesco a raggiungere l'archivio: controlla la connessione e inquadra di nuovo il QR, oppure scrivi le otto cifre." : "Il QR non vale più (dura dieci minuti e una volta sola). Creane uno nuovo dal magazzino, pagina Dispositivi.")); }
+      }
+    }
     if (collegato.collegato()) return await partiDispositivo();
     if (!archivio.utente()) return mostra(schermataCollega());
     // Stessi ricordi del magazzino: ristoranti visti l'ultima volta (per aprirsi senza rete) e ristorante preferito.
