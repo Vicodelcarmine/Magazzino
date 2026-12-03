@@ -456,6 +456,11 @@ h4.portata.turno-1 { color: var(--turno-1); } h4.portata.turno-2 { color: var(--
 .bollo.turno-2 { border-color: var(--turno-2); color: var(--turno-2); } .bollo.turno-3 { border-color: var(--turno-3); color: var(--turno-3); }
 button.primario.turno-2 { background: var(--turno-2); border-color: var(--turno-2); color: var(--sopra-pieno); }
 button.primario.turno-3 { background: var(--turno-3); border-color: var(--turno-3); color: var(--sopra-pieno); }
+.conto-cifre { margin-top: 1rem; }
+button.voce-tasto { width: 100%; align-items: center; text-align: left; border-radius: 0; border: 0; border-bottom: 1px solid var(--bordo); background: color-mix(in srgb, var(--accento) 12%, transparent); color: inherit; font: inherit; min-height: 3rem; }
+button.voce-tasto .nota { color: var(--accento); }
+.voce.totale { font-size: 1.2rem; border-top: 2px solid var(--bordo-tasto); }
+.voce.totale strong { font-size: 1.35rem; }
 /* lo schermo della comanda: piatti e comanda affiancati, ognuno scorre per conto suo, la pagina no */
 .pos-pagina main:has(.comanda-corpo) { padding-bottom: 0; }
 .comanda-corpo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); grid-template-rows: minmax(0, 1fr); gap: .8rem; min-height: 0; overflow: hidden; }

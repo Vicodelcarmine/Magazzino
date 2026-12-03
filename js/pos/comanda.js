@@ -143,7 +143,7 @@ export async function vistaConto(env) {
       errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti per comporre la comanda."));
     barra.replaceChildren(
       h("strong", {}, pezzi ? "Da inviare: " + pezzi + (pezzi === 1 ? " piatto" : " piatti") : "Conto del tavolo"),
-      h("span", { class: "numero" }, euro(pezzi ? totale : c.totale)),
+      h("span", { class: "numero" }, euro(pezzi ? totale : (env.totale != null ? env.totale : c.totale))),
       h("span", { class: "freccia", "aria-hidden": "true" }, "▴"));
     barra.classList.toggle("piena", pezzi > 0);
   }
@@ -225,7 +225,7 @@ export async function vistaConto(env) {
   // I piatti da una parte e la comanda dall'altra, ognuno col suo scorrimento: aggiungere piatti allunga la comanda,
   // ma la griglia dei piatti resta ferma dov'è. Sul telefono la comanda si apre dalla barra in basso.
   const colPiatti = h("div", { class: "col-piatti" }, campoCerca, zonaCategorie, zonaPiatti);
-  const colComanda = h("div", { class: "col-comanda" }, zonaBozza, env.tastoTurno ? env.tastoTurno() : null, inviate);
+  const colComanda = h("div", { class: "col-comanda" }, zonaBozza, env.tastoTurno ? env.tastoTurno() : null, inviate, env.azioniConto ? env.azioniConto() : null);
   const corpo = h("div", { class: "comanda-corpo" }, colPiatti, colComanda, barra);
   barra.addEventListener("click", () => { barra.setAttribute("aria-expanded", corpo.classList.toggle("aperta") ? "true" : "false"); });
   // L'altezza è quella che resta sotto la testata: così la pagina intera non scorre mai.

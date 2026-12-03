@@ -525,6 +525,14 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       if (!r.length) throw new ErroreDato("L'indirizzo non è stato salvato: forse non hai il permesso.");
       return r[0];
     },
+    // Il prezzo del coperto, che la cassa mette da sola sul conto (0 = non si fa pagare).
+    async salvaCoperto(prezzo) {
+      const n = String(prezzo == null ? "" : prezzo).trim() === "" ? 0 : parseNumero(prezzo);
+      if (n == null || n < 0 || n > 99) throw new ErroreDato("Il prezzo del coperto non è un numero.");
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { coperto_prezzo: Math.round(n * 100) / 100 });
+      if (!r.length) throw new ErroreDato("Il prezzo non è stato salvato: forse non hai il permesso.");
+      return r[0];
+    },
     async collegamentiCassa() { return (await tutta("collegamenti_piatto")).filter((c) => c.sistema === "cassa"); },
     // Scrive nel registro le vendite che mancano di un gruppo di chiusure, in una volta sola: il registro si legge
     // una volta, le vendite partono insieme. Le voci senza piatto restano in attesa.

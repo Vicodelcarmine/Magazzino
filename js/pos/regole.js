@@ -115,6 +115,8 @@ export const EVENTI = {
   comanda_inviata: "Comanda inviata",
   riga_tolta: "Riga tolta dopo l'invio",
   turno_chiamato: "Portata chiamata",
+  preconto_stampato: "Preconto stampato",
+  conto_incassato: "Conto incassato",
 };
 
 // ----- le righe della comanda -----
@@ -215,7 +217,7 @@ export function conti(eventi) {
     if (e.tipo === "conto_aperto") {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
-        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [] });
+        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0 });
       return;
     }
     const c = per.get(e.conto_id);
@@ -233,6 +235,8 @@ export function conti(eventi) {
           { tolte: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "", evento_id: e.id }));
       });
     }
+    else if (e.tipo === "preconto_stampato") { c.preconti = (c.preconti || 0) + 1; c.preconto_il = e.avvenuto_il; }
+    else if (e.tipo === "conto_incassato") { c.stato = "incassato"; c.chiuso_il = e.avvenuto_il; c.incasso = d; c.incassato_da = e.persona_nome || ""; }
     else if (e.tipo === "turno_chiamato") {
       const n = Number(d.portata);
       // Chiamare due volte la stessa portata si può (un sollecito): restano tutte e due, la sala guarda se ce n'è almeno una.
@@ -245,6 +249,43 @@ export function conti(eventi) {
   });
   per.forEach((c) => { c.totale = soldi(c.righe.reduce((s, r) => s + totaleRiga(r), 0)); });
   return per;
+}
+
+// ----- il conto: coperto, totale, incasso -----
+export const MODI = { contanti: "Contanti", carta: "Carta" };
+// Quanto costa un coperto in questo ristorante (0 = non si fa pagare).
+export function prezzoCoperto(ristorante) { const n = Number(ristorante && ristorante.coperto_prezzo); return n > 0 ? soldi(n) : 0; }
+// Il conto in cifre. Il coperto non è una riga ordinata: è prezzo × coperti del tavolo COM'È ADESSO, quindi
+// segue da solo ogni cambio (una persona in più, una in meno, zero per chi beve soltanto).
+export function contoInCifre(conto, copertoPrezzo) {
+  const piatti = soldi((conto && conto.totale) || 0), prezzo = Number(copertoPrezzo) > 0 ? soldi(copertoPrezzo) : 0;
+  const coperti = Math.max(0, Math.round(Number(conto && conto.coperti) || 0)), coperto = soldi(prezzo * coperti);
+  return { piatti: piatti, coperti: coperti, copertoPrezzo: prezzo, coperto: coperto, totale: soldi(piatti + coperto) };
+}
+// Le righe del conto come si leggono su un preconto: i piatti uguali (stesso prezzo, stesse aggiunte) insieme,
+// senza quelli tolti. «Senza» e note non contano: sono cose di cucina, non di prezzo.
+export function righeDelConto(conto) {
+  const per = new Map();
+  ((conto && conto.righe) || []).forEach((r) => {
+    const qta = (Number(r.qta) || 0) - (Number(r.tolte) || 0);
+    if (qta <= 0) return;
+    const prezzo = prezzoPorzione(r);
+    const nome = r.nome + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("");
+    const k = r.piatto_id + "|" + nome + "|" + prezzo;
+    if (!per.has(k)) per.set(k, { nome: nome, qta: 0, prezzo: prezzo, totale: 0 });
+    const g = per.get(k);
+    g.qta += qta; g.totale = soldi(g.totale + prezzo * qta);
+  });
+  return Array.from(per.values());
+}
+// I dati dell'evento «conto incassato». Le cifre restano scritte com'erano in quel momento (anche il prezzo
+// del coperto: se domani cambia, il conto di ieri no). Per ora un pagamento solo, per tutto il conto.
+export function datiIncasso(conto, copertoPrezzo, modo) {
+  if (!MODI[modo]) throw new Error("Scegli come hanno pagato.");
+  const c = contoInCifre(conto, copertoPrezzo);
+  if (!(c.totale > 0)) throw new Error("Questo conto è a zero: non c'è niente da incassare. Se è stato aperto per sbaglio, annullalo.");
+  return { tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
+    pagamenti: [{ modo: modo, importo: c.totale }] };
 }
 
 // ----- i turni: a che punto è un tavolo -----
@@ -307,6 +348,9 @@ export function descrivi(e) {
     const righe = Array.isArray(d.righe) ? d.righe : [];
     return "Comanda " + (d.numero || "") + " del " + tav + ": " + righe.map((r) => r.qta + " " + r.nome + (variantiInParole(r) ? " (" + variantiInParole(r) + ")" : "")).join(", ");
   }
+  if (e.tipo === "preconto_stampato") return "Preconto del " + tav + (d.totale ? ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " €" : "");
+  if (e.tipo === "conto_incassato") return "Incassato il " + tav + ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " € ("
+    + (Array.isArray(d.pagamenti) ? d.pagamenti.map((x) => (MODI[x.modo] || x.modo).toLowerCase()).join(" + ") : "?") + ")";
   if (e.tipo === "turno_chiamato") return "Chiamata la " + (NOME_TURNO[Number(d.portata)] || "portata") + " del " + tav;
   if (e.tipo === "riga_tolta") return "Tolto dal " + tav + " dopo l'invio: " + (Number(d.qta) || 1) + " " + (d.nome || "?")
     + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");

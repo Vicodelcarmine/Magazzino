@@ -13,7 +13,8 @@ import { nuovoId } from "../numeri.js";
 import { schermataAccesso, schermataScegliRistorante } from "../schermate/accesso.js";
 import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
-import { vistaConto } from "./comanda.js";
+import { vistaConto, leggiBozza } from "./comanda.js";
+import { euro } from "../numeri.js";
 import * as stampa from "./stampa.js";
 
 const radice = document.getElementById("app");
@@ -264,13 +265,17 @@ function daQuanto(iso) {
 
 function sceltaCoperti(alNumero, adesso) {
   const altro = h("input", { type: "text", inputmode: "numeric", placeholder: "altro numero", "aria-label": "Altro numero di coperti" });
+  const prezzo = regole.prezzoCoperto(ctx.ristorante);
   return [
+    prezzo ? h("p", { class: "nota" }, "Il coperto (" + euro(prezzo) + " a persona) va sul conto da solo. Un bambino che non lo paga non si conta; si può cambiare quando si vuole.") : null,
     h("div", { class: "tastierino coperti" }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) =>
       h("button", { type: "button", class: "tasto-cifra" + (n === adesso ? " scelto" : ""), onclick: () => alNumero(n) }, String(n)))),
     h("div", { class: "dose" }, altro, h("button", { type: "button", onclick: () => {
       const n = Number(String(altro.value).trim());
-      if (Number.isInteger(n) && n > 0 && n < 500) alNumero(n);
+      if (String(altro.value).trim() !== "" && Number.isInteger(n) && n >= 0 && n < 500) alNumero(n);
     } }, "Va bene")),
+    // Chi si siede solo per bere non paga il coperto: zero. Se poi mangia, si cambia.
+    h("div", { class: "azioni" }, h("button", { type: "button", class: adesso === 0 ? "primario" : "", onclick: () => alNumero(0) }, "0 · senza coperto (solo da bere)")),
   ];
 }
 
@@ -294,6 +299,84 @@ function chiamaTurno(c, portata) {
     await ctx.dati.accodaStampe(f.fogli.map((x) => stampa.inCoda(x, c.id, id)));
   });
 }
+// ----- il conto: cifre, preconto, incasso -----
+const cifre = (c) => regole.contoInCifre(c, regole.prezzoCoperto(ctx.ristorante));
+// La finestra dei coperti di un tavolo già aperto: la stessa da «Tavolo…» e dalla riga del coperto nel conto.
+function cambiaCoperti(c) {
+  foglio("Tavolo " + c.tavolo + " — quanti coperti?",
+    sceltaCoperti((n) => (n === c.coperti ? chiudiFoglio() : scrivi(regole.evento("conto_coperti", c.id, { tavolo: c.tavolo, coperti: n, prima: c.coperti }, chi))), c.coperti));
+}
+// toccabile: la riga del coperto diventa un tasto che apre la finestra dei coperti.
+function vociConto(c, toccabile) {
+  const k = cifre(c);
+  const coperto = [h("span", {}, "Coperto: " + k.coperti + " × " + euro(k.copertoPrezzo), toccabile ? h("span", { class: "nota" }, " · tocca per cambiare") : null), h("strong", {}, euro(k.coperto))];
+  return h("ul", { class: "voci" },
+    h("li", { class: "voce" }, h("span", {}, "Piatti e bevande"), h("strong", {}, euro(k.piatti))),
+    !k.copertoPrezzo ? null : (toccabile
+      ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", "aria-label": "Cambia i coperti: ora " + k.coperti, onclick: () => cambiaCoperti(c) }, coperto))
+      : h("li", { class: "voce" }, coperto)),
+    h("li", { class: "voce totale" }, h("span", {}, "Totale"), h("strong", {}, euro(k.totale))));
+}
+// Il preconto esce sulla stampante dei preconti, e nel registro resta che è stato chiesto (da chi e per quanto).
+function stampaPreconto(c) {
+  conPermesso("comande", "Stampare il preconto del tavolo " + c.tavolo, async (autorizza) => {
+    const adesso = new Date().toISOString(), id = nuovoId(), k = cifre(c);
+    let f = null;
+    try { f = stampa.foglioPreconto(c, regole.righeDelConto(c), k, ctx.ristorante, chi, adesso, await ctx.dati.stampanti()); } catch (e) { f = null; }
+    if (!f) { chiudiFoglio(); avviso = "Non c'è una stampante dei preconti: si sceglie dal magazzino, pagina Stampanti."; return disegna(); }
+    const ev = Object.assign(regole.evento("preconto_stampato", c.id, { tavolo: c.tavolo, totale: k.totale }, chi, autorizza, adesso), { id: id });
+    scrivi(ev, () => ctx.dati.accodaStampe([stampa.inCoda(f, c.id, id)]));
+  });
+}
+function foglioIncasso(c) {
+  if (leggiBozza(c.id).length) { avviso = "Su questo tavolo ci sono piatti scelti ma non ancora inviati: inviali o toglili prima di incassare."; return disegna(); }
+  const k = cifre(c);
+  if (!(k.totale > 0)) { avviso = "Questo conto è a zero: non c'è niente da incassare. Se è stato aperto per sbaglio, annullalo dal tasto Tavolo."; return disegna(); }
+  conPermesso("incassa", "Incassare il tavolo " + c.tavolo + " (" + euro(k.totale) + ")", (autorizza) => {
+    let modo = null;
+    const corpo = h("div", {});
+    const ricevuti = h("input", { type: "text", inputmode: "decimal", placeholder: "soldi ricevuti (facoltativo)", "aria-label": "Soldi ricevuti" });
+    const resto = h("p", { class: "nota" });
+    const calcola = () => {
+      const n = Number(String(ricevuti.value).trim().replace(",", "."));
+      resto.textContent = String(ricevuti.value).trim() === "" || Number.isNaN(n) ? "" : (n >= k.totale ? "Resto da dare: " + euro(n - k.totale) : "Mancano " + euro(k.totale - n));
+    };
+    ricevuti.addEventListener("input", calcola);
+    const errore = h("p", { class: "errore", role: "alert" });
+    function ridisegna() {
+      corpo.replaceChildren(h("div", {},
+        vociConto(c),
+        (regole.turnoDaChiamare(c) ? h("p", { class: "nota avviso" }, "Attenzione: questo tavolo ha ancora la " + regole.NOME_TURNO[regole.turnoDaChiamare(c)] + " da far partire.") : null),
+        h("h4", {}, "Come pagano?"),
+        h("div", { class: "dose" }, Object.keys(regole.MODI).map((m) => h("button", { type: "button", class: "spia" + (modo === m ? " accesa" : ""), "aria-pressed": modo === m ? "true" : "false",
+          onclick: () => { modo = m; ridisegna(); } }, (m === "contanti" ? "💶 " : "💳 ") + regole.MODI[m]))),
+        modo === "contanti" ? [h("div", { class: "dose" }, ricevuti), resto] : null,
+        errore,
+        h("button", { type: "button", class: "primario grande", disabled: !modo, onclick: (ev) => {
+          const tasto = ev.currentTarget;
+          tasto.disabled = true;   // due tocchi veloci non incassano due volte
+          let dati;
+          try { dati = regole.datiIncasso(c, k.copertoPrezzo, modo); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
+          vista = "sala"; contoAperto = null;
+          scrivi(regole.evento("conto_incassato", c.id, dati, chi, autorizza));
+        } }, modo ? "Incassa " + euro(k.totale) + " e libera il tavolo" : "Scegli come pagano"),
+        h("p", { class: "nota" }, "Il tavolo torna libero e l'incasso resta nel registro col tuo nome. Lo scontrino fiscale, per ora, si fa ancora sulla cassa di adesso.")));
+    }
+    ridisegna();
+    foglio("Incassa il tavolo " + c.tavolo, corpo);
+  });
+}
+// Ciò che sta in fondo al conto aperto: le cifre e i due tasti.
+function azioniConto(c) {
+  return h("div", { class: "scheda conto-cifre" },
+    h("h3", {}, "Conto"),
+    vociConto(c, true),
+    c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
+    h("div", { class: "azioni" },
+      h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
+      h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c) }, "💶 Incassa e chiudi")));
+}
+
 const NOME_STATO = { "attesa-2": "2ª da chiamare", "attesa-3": "3ª da chiamare", caffe: "☕ al caffè" };
 // Il tasto «Invia il 2º turno» con sotto i piatti che partono. Niente se non c'è niente da chiamare.
 function tastoTurno(c) {
@@ -351,10 +434,9 @@ function foglioConto(t, c, s) {
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Coperti"), h("strong", {}, String(c.coperti))),
       h("li", { class: "voce" }, h("span", {}, "Aperto"), h("strong", {}, "alle " + ora(c.aperto_il) + " da " + (c.aperto_da || "?") + " · " + daQuanto(c.aperto_il))),
-      h("li", { class: "voce" }, h("span", {}, "Conto"), h("strong", {}, (c.totale || 0).toFixed(2).replace(".", ",") + " € · " + (c.comande || 0) + ((c.comande || 0) === 1 ? " comanda" : " comande")))),
+      h("li", { class: "voce" }, h("span", {}, "Conto"), h("strong", {}, cifre(c).totale.toFixed(2).replace(".", ",") + " € · " + (c.comande || 0) + ((c.comande || 0) === 1 ? " comanda" : " comande")))),
     h("div", { class: "azioni colonna" },
-      h("button", { type: "button", onclick: () => foglio("Tavolo " + c.tavolo + " — quanti coperti?",
-        sceltaCoperti((n) => (n === c.coperti ? chiudiFoglio() : scrivi(regole.evento("conto_coperti", c.id, { tavolo: c.tavolo, coperti: n, prima: c.coperti }, chi))), c.coperti)) }, "👥 Cambia i coperti"),
+      h("button", { type: "button", onclick: () => cambiaCoperti(c) }, "👥 Cambia i coperti"),
       h("button", { type: "button", onclick: sposta }, "↔︎ Sposta su un altro tavolo"),
       h("button", { type: "button", class: "pericolo", onclick: annulla }, "✕ Annulla il conto")));
 }
@@ -382,7 +464,7 @@ async function vistaSala() {
     // Il colore dice a che punto è il tavolo: una portata da far partire, al caffè, oppure occupato e basta.
     const stato = occupato ? regole.statoTurnoTavolo(x.conti) : "";
     const daChiamare = occupato ? x.conti.find((k) => regole.turnoDaChiamare(k)) || c : null;
-    const soldi = x.conti.reduce((n, k) => n + k.totale, 0);
+    const soldi = x.conti.reduce((n, k) => n + cifre(k).totale, 0);
     const tasto = h("button", { type: "button", class: "tavolo " + (occupato ? "occupato " + stato : "libero") + (x.conti.length > 1 ? " doppio" : "") },
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
@@ -447,7 +529,7 @@ async function disegna() {
       const c = regole.conti(eventi).get(contoAperto);
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
-        azioniTavolo: () => foglioConto(null, c, s), tastoTurno: () => tastoTurno(c), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
+        azioniTavolo: () => foglioConto(null, c, s), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;

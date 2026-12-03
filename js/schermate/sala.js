@@ -2,6 +2,7 @@
 // I tavoli del locale, e chi usa la cassa col proprio codice e i propri permessi.
 import { h, vuoto, modulo, campo, spunta, suggerimenti } from "../dom.js";
 import { PERMESSI, PERMESSI_DI_SERIE, permessiDi } from "../pos/regole.js";
+import { euro } from "../numeri.js";
 
 const vero = (x) => x === true || x === 1;
 const acceso = (x) => x !== false && x !== 0;
@@ -30,6 +31,12 @@ export async function sala(ctx, ridisegna) {
     h("p", { class: "nota" }, "I tavoli che la cassa mostra. Un tavolo non si cancella: si spegne."),
     elencoZone,
     messaggio ? h("p", { class: "nota" }, "✓ " + messaggio) : null,
+    h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, "Coperto"), h("span", { class: "nota" }, Number(ctx.ristorante.coperto_prezzo) > 0 ? euro(ctx.ristorante.coperto_prezzo) + " a persona" : "non si fa pagare")),
+      modulo([campo("Prezzo del coperto a persona", h("input", { name: "prezzo", inputmode: "decimal", autocomplete: "off",
+        value: Number(ctx.ristorante.coperto_prezzo) > 0 ? String(ctx.ristorante.coperto_prezzo).replace(".", ",") : "" }),
+        "La cassa lo mette da sola sul conto: prezzo × coperti del tavolo. Vuoto o zero = niente coperto.")],
+        "Salva", async (d) => { const r = await ctx.dati.salvaCoperto(d.prezzo); ctx.ristorante.coperto_prezzo = r.coperto_prezzo; fattoOra = "Coperto salvato."; ridisegna(); })),
     h("details", Object.assign({ class: "tasto-scheda" }, tavoli.length ? {} : { open: "" }),
       h("summary", {}, "＋ Aggiungi tavoli"),
       modulo([

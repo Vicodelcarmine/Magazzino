@@ -92,6 +92,36 @@ export function fogliTurno(conto, portata, chi, quando, stampanti) {
   return { fogli: fogli, senza: senza };
 }
 
+// Una riga con il testo a sinistra e la cifra a destra, sulle 42 colonne del rotolo.
+const COLONNE = 42;
+export function dueColonne(sinistra, destra) {
+  const d = perStampante(destra), posto = Math.max(1, COLONNE - d.length - 1);
+  let sx = perStampante(sinistra);
+  if (sx.length > posto) sx = sx.slice(0, posto - 1) + ".";
+  return sx + " ".repeat(COLONNE - sx.length - d.length) + d;
+}
+const cifra = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace(".", ",");
+
+// Il preconto: esce sulla stampante segnata «preconti». righe = regole.righeDelConto(conto), cifre = regole.contoInCifre(…).
+// null = non c'è una stampante dei preconti accesa.
+export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, stampanti) {
+  const s = (stampanti || []).find((x) => x.attiva !== false && x.attiva !== 0 && vero(x.preconti));
+  if (!s) return null;
+  const out = [];
+  out.push({ t: perStampante((ristorante && ristorante.nome) || "").toUpperCase(), c: true, n: true });
+  out.push({ t: "PRECONTO", g: true, n: true, c: true });
+  out.push({ t: "TAVOLO " + perStampante(conto.tavolo), g: true, n: true, c: true });
+  out.push({ t: perStampante(cifre.coperti + " coperti - " + (chi.nome || "") + " - " + ora(quando)), c: true });
+  out.push({ linea: true });
+  righe.forEach((r) => out.push({ t: dueColonne(r.qta + " x " + r.nome, cifra(r.totale)) }));
+  if (cifre.coperto > 0) out.push({ t: dueColonne(cifre.coperti + " x Coperto", cifra(cifre.coperto)) });
+  out.push({ linea: true });
+  out.push({ t: "TOTALE EUR " + cifra(cifre.totale), g: true, n: true });
+  out.push({ vuote: 1 });
+  out.push({ t: "Non vale come scontrino fiscale.", c: true });
+  return { stampante: s, titolo: "Preconto tavolo " + conto.tavolo, righe: out };
+}
+
 // La comanda divisa per reparto. Restituisce:
 //   fogli:  uno per ogni stampante che ha qualcosa da fare { stampante, titolo, righe }
 //   senza:  le righe della comanda che non hanno una stampante (categoria non assegnata)
