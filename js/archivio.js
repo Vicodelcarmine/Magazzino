@@ -12,7 +12,7 @@ const CHIAVE_SESSIONE = "erp.sessione";
 // L'archivio online restituisce al massimo 1.000 righe per volta: le letture lunghe vanno a pagine.
 const PAGINA = 1000;
 
-function erroreDa(stato, corpo) {
+export function erroreDa(stato, corpo) {
   const codice = String((corpo && (corpo.code || corpo.error_code)) || stato);
   if (codice === "23505") return new ErroreArchivio("doppione", "Esiste già una riga uguale.", codice);
   if (codice === "42501" || stato === 403) {

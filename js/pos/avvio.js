@@ -6,6 +6,8 @@ import { VERSIONE } from "../versione.js";
 import { creaArchivio } from "../archivio.js";
 import { creaDati } from "../dati.js";
 import { apriCopia } from "../copia.js";
+import { TABELLE_CASSA } from "../allinea.js";
+import { creaDispositivo } from "./dispositivo.js";
 import { h, vuoto } from "../dom.js";
 import { nuovoId } from "../numeri.js";
 import { schermataAccesso, schermataScegliRistorante } from "../schermate/accesso.js";
@@ -26,8 +28,14 @@ const nomeArchivio = archivioScelto();
 const archivio = creaArchivio({ nome: nomeArchivio, deposito: localStorage,
   url: CONFIG.archivi[nomeArchivio].url, chiave: CONFIG.archivi[nomeArchivio].chiave });
 
-// Il nome di questo dispositivo nel registro: nasce una volta e resta.
+// Il collegamento di questo dispositivo alla cassa (tablet e telefoni del ristorante): vedi dispositivo.js.
+// Chi è entrato con email e password (il titolare, dal suo computer) usa la cassa anche senza collegamento.
+const collegato = creaDispositivo({ nome: nomeArchivio, deposito: localStorage,
+  url: CONFIG.archivi[nomeArchivio].url, chiave: CONFIG.archivi[nomeArchivio].chiave });
+
+// Il nome di questo dispositivo nel registro: quello dato dal titolare se è collegato, altrimenti nasce una volta e resta.
 function dispositivo() {
+  if (ctx && ctx.dispositivo) return ctx.dispositivo.nome;
   try {
     let d = localStorage.getItem("pos.dispositivo");
     if (!d) { d = "cassa-" + Math.random().toString(36).slice(2, 6); localStorage.setItem("pos.dispositivo", d); }
@@ -71,18 +79,67 @@ function foglio(titolo, ...contenuto) {
 }
 
 function guasto(e) {
-  if (e && e.tipo === "sessione") { ctx = null; chi = null; return parti(); }
+  if (e && e.tipo === "sessione") {
+    // Un dispositivo spento dal titolare: si scollega e si cancella dal dispositivo ciò che aveva in copia.
+    const era = !!(ctx && ctx.dispositivo);
+    ctx = null; chi = null; chiudiFoglio();
+    if (era || collegato.collegato()) {
+      collegato.scollega();
+      apriCopia().then((c) => c.svuota(nomeArchivio + "|disp:")).catch(() => { /* resta sul dispositivo, ma senza chiave non si aggiorna più */ });
+      return mostra(schermataCollega("Questo dispositivo non è più collegato alla cassa: l'ha spento il titolare, oppure va collegato di nuovo."));
+    }
+    return parti();
+  }
   mostra(h("main", { class: "centro" }, h("p", { class: "errore", role: "alert" }, (e && e.message) || "Qualcosa non ha funzionato."),
     h("button", { onclick: parti }, "Riprova")));
 }
 
+// Un dispositivo non ancora collegato: si scrive il codice di otto cifre creato dal magazzino.
+function schermataCollega(detto) {
+  const codice = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "9", class: "codice-collega",
+    placeholder: "0000 0000", "aria-label": "Codice di collegamento" });
+  const errore = h("p", { class: "errore", role: "alert" });
+  const tasto = h("button", { type: "submit", class: "primario" }, "Collega");
+  const piu = Object.keys(CONFIG.archivi).length > 1;
+  const cambia = (n) => { try { localStorage.setItem("erp.archivio", n); } catch (e) { /* resta */ } location.reload(); };
+  return h("main", { class: "centro" },
+    h("h1", {}, "Cassa"),
+    detto ? h("p", { class: "nota avviso" }, detto) : null,
+    detto ? null : h("p", { class: "sotto" }, "Questo dispositivo non è ancora collegato."),
+    h("form", { class: "scheda", onsubmit: async (ev) => {
+      ev.preventDefault();
+      errore.textContent = ""; tasto.disabled = true;
+      try { await collegato.collega(codice.value); parti(); }
+      catch (e) { errore.textContent = e.message || "Non riuscito."; tasto.disabled = false; }
+    } },
+      h("label", {}, h("span", { class: "etichetta" }, "Codice di collegamento (otto cifre)"), codice),
+      errore, h("div", { class: "azioni" }, tasto)),
+    h("p", { class: "nota" }, "Il codice lo crea il titolare dal magazzino, alla pagina Dispositivi. Vale dieci minuti e una volta sola."),
+    piu ? h("p", { class: "nota" }, "Archivio: " + CONFIG.archivi[nomeArchivio].nome + ". ",
+      Object.keys(CONFIG.archivi).filter((k) => k !== nomeArchivio).map((k) => h("button", { type: "button", class: "leggero", onclick: () => cambia(k) }, "Passa a " + CONFIG.archivi[k].nome))) : null,
+    h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () =>
+      mostra(schermataAccesso(archivio, parti, piu ? { archivi: CONFIG.archivi, scelto: nomeArchivio, cambia: cambia } : null)) }, "Sono il titolare: entro con email e password")),
+    h("footer", {}, "Versione " + VERSIONE));
+}
+
+// La cassa su un dispositivo collegato: il ristorante è quello del collegamento, e si tengono solo le tabelle della cassa.
+async function partiDispositivo() {
+  const c = collegato.collegamento();
+  let ristorante = c.ristorante;
+  try {
+    const fresco = (await collegato.leggi("ristoranti"))[0];
+    if (fresco) { ristorante = fresco; collegato.ricordaRistorante(fresco); }
+  } catch (e) { if (e.tipo !== "rete") throw e; } // senza rete si parte con ciò che si sapeva
+  const spazio = nomeArchivio + "|disp:" + c.dispositivo.id + "|" + ristorante.id;
+  ctx = { ristorante: ristorante, dispositivo: c.dispositivo, spazio: spazio,
+    dati: creaDati(collegato, ristorante.id, await apriCopia(), spazio, { tabelle: TABELLE_CASSA }) };
+  blocca();
+}
+
 async function parti() {
   try {
-    if (!archivio.utente()) {
-      const piu = Object.keys(CONFIG.archivi).length > 1;
-      return mostra(schermataAccesso(archivio, parti, piu ? { archivi: CONFIG.archivi, scelto: nomeArchivio,
-        cambia: (n) => { try { localStorage.setItem("erp.archivio", n); } catch (e) { /* resta */ } location.reload(); } } : null));
-    }
+    if (collegato.collegato()) return await partiDispositivo();
+    if (!archivio.utente()) return mostra(schermataCollega());
     // Stessi ricordi del magazzino: ristoranti visti l'ultima volta (per aprirsi senza rete) e ristorante preferito.
     const uid = archivio.utente().id;
     const chiaveInizio = "erp.inizio." + nomeArchivio + "." + uid, chiavePreferito = "erp.ristorante." + uid;
@@ -98,7 +155,7 @@ async function parti() {
     if (!scelto) {
       return mostra(schermataScegliRistorante(ristoranti, (r) => { try { localStorage.setItem(chiavePreferito, r.id); } catch (e) { /* si richiede */ } parti(); }, () => { location.href = "index.html"; }));
     }
-    ctx = { ristorante: scelto, dati: creaDati(archivio, scelto.id, await apriCopia(), nomeArchivio + "|" + uid + "|" + scelto.id) };
+    ctx = { ristorante: scelto, dati: creaDati(archivio, scelto.id, await apriCopia(), nomeArchivio + "|" + uid + "|" + scelto.id, { tabelle: TABELLE_CASSA }) };
     blocca();
   } catch (e) { guasto(e); }
 }
@@ -147,12 +204,12 @@ async function blocca() {
   const vivi = persone.filter((p) => p.attivo !== false && p.attivo !== 0);
   if (!vivi.length) {
     return mostra(h("main", { class: "centro" }, h("h1", {}, "Cassa"), h("p", { class: "nota" }, ctx.ristorante.nome),
-      vuoto("Nessuno ha ancora un codice. Si creano dal magazzino, alla pagina Personale."),
-      h("a", { class: "pulsante primario", href: "index.html#/personale" }, "Vai a Personale")));
+      vuoto("Nessuno ha ancora un codice. Li crea il titolare dal magazzino, alla pagina Personale."),
+      ctx.dispositivo ? h("button", { type: "button", onclick: parti }, "Riprova") : h("a", { class: "pulsante primario", href: "index.html#/personale" }, "Vai a Personale")));
   }
   mostra(h("main", { class: "centro" },
     tastierino("Cassa", ctx.ristorante.nome + " — scrivi il tuo codice", (p) => { chi = p; ultimoTocco = Date.now(); disegna(); }),
-    h("footer", {}, "Versione " + VERSIONE)));
+    h("footer", {}, "Versione " + VERSIONE + (ctx.dispositivo ? " · " + ctx.dispositivo.nome : ""))));
 }
 
 // Fa una cosa che richiede un permesso. Se chi è entrato non ce l'ha, può metterci il codice qualcuno che ce l'ha
@@ -290,7 +347,7 @@ async function vistaRegistro() {
   const nomi = new Map(persone.map((p) => [p.id, p.nome]));
   const ultimi = regole.inOrdine(eventi).reverse().slice(0, 300);
   return [
-    h("div", { class: "testata" }, h("h2", {}, "Registro"), h("a", { class: "pulsante", href: "index.html" }, "Magazzino")),
+    h("div", { class: "testata" }, h("h2", {}, "Registro"), ctx.dispositivo ? null : h("a", { class: "pulsante", href: "index.html" }, "Magazzino")),
     h("p", { class: "nota" }, "Tutto ciò che è successo in cassa, dal più recente. Niente si può modificare o cancellare."),
     ultimi.length ? h("ul", { class: "lista" }, ultimi.map((e) => h("li", { class: "riga" + (e.tipo === "conto_annullato" ? " allarme" : "") },
       h("strong", {}, regole.descrivi(e)), h("span", { class: "numero" }, giornoOra(e.avvenuto_il)),
@@ -333,5 +390,5 @@ async function disegna() {
   } catch (e) { guasto(e); } finally { disegnando -= 1; }
 }
 
-if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch (e) { /* si lavora lo stesso */ } }
+if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(() => { /* si lavora lo stesso */ }); } catch (e) { /* si lavora lo stesso */ } }
 parti();

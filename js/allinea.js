@@ -8,6 +8,10 @@
 export const COPIATE = ["fornitori", "articoli", "piatti", "collegamenti_piatto", "righe_ricetta", "prezzi", "movimenti", "abbinamenti_fornitore", "fatture", "ordini",
   "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda"];
 
+// Ciò che serve alla cassa (pos.html): la cassa tiene in copia solo queste, e un dispositivo collegato
+// alla cassa non può leggerne altre (vedi 0028_dispositivi_supabase.sql: l'elenco è lo stesso).
+export const TABELLE_CASSA = ["articoli", "piatti", "righe_ricetta", "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda"];
+
 // Due scritture quasi contemporanee possono arrivare nell'archivio in ordine diverso dai loro numeri:
 // per non perdere quella «rimasta indietro» si richiede ogni volta anche un po' di ciò che si ha già
 // (gli ultimi numeri). Riscaricare qualche riga in più non fa danni: ogni riga sostituisce se stessa.

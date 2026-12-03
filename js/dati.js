@@ -29,9 +29,11 @@ const perNascita = (a, b) => String(a.creato_il || "").localeCompare(String(b.cr
 // copia e spazio (facoltativi): la copia dei dati sul dispositivo e lo spazio di questo utente e
 // ristorante. Con la copia, le letture non scaricano più tutto: si chiedono solo le novità, e senza
 // rete si legge quello che c'è. Senza copia (prove, browser senza disco) si legge dall'archivio.
-export function creaDati(archivioVero, ristoranteId, copia, spazio) {
+// opz.tabelle: le sole tabelle da tenere in copia (la cassa ne usa otto, non tutte: vedi TABELLE_CASSA).
+export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
   const qui = { ristorante_id: ristoranteId };
-  const daRivedere = new Set(COPIATE); // tabelle in cui si è appena scritto: da riallineare subito
+  const copiate = (opz && opz.tabelle) || COPIATE;
+  const daRivedere = new Set(copiate); // tabelle in cui si è appena scritto: da riallineare subito
   let ultimo = 0, inCorso = null;
   const stato = { quando: null, fuoriLinea: false, inAttesa: 0, rifiutate: 0 };
   const breve = new Map(); // senza copia: le letture intere valgono per un minuto
@@ -105,7 +107,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
       try {
         await contaCoda();
         if (stato.inAttesa && (tutte || !stato.fuoriLinea)) await spedisciCoda();
-        quali = tutte ? COPIATE.slice() : Array.from(daRivedere);
+        quali = tutte ? copiate.slice() : Array.from(daRivedere).filter((t) => copiate.indexOf(t) >= 0);
         await Promise.all(quali.map((t) => allineaTabella(archivioVero, copia, spazio, ristoranteId, t)));
         quali.forEach((t) => daRivedere.delete(t));
         if (tutte) ultimo = Date.now();
@@ -126,7 +128,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
 
   // Tutte le righe di una tabella per questo ristorante.
   async function tutta(tabella) {
-    if (copia) {
+    // Una tabella che non si tiene in copia si legge dal vivo (e chi non può leggerla riceve il suo no).
+    if (copia && copiate.indexOf(tabella) >= 0) {
       await allinea();
       return copia.leggi(spazio, tabella);
     }
@@ -714,6 +717,24 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
     async chiaviCentralina() {
       try { return await archivioVero.leggi("chiavi_centralina", qui, "creato_il.desc"); }
       catch (e) { if (e.tipo === "rete") return []; throw e; }
+    },
+
+    // ----- i dispositivi collegati alla cassa (vedi 0027_dispositivi.sql). Sempre dal vivo: li vede solo il titolare -----
+    async dispositivi() {
+      try { return await archivioVero.leggi("dispositivi", qui, "creato_il.desc"); }
+      catch (e) { if (e.tipo === "rete") return []; throw e; }
+    },
+    // Prepara un dispositivo nuovo e restituisce il codice di otto cifre da scrivere su quel dispositivo (vale dieci minuti).
+    creaCodiceDispositivo(nome) {
+      if (!String(nome || "").trim()) throw new ErroreDato("Dai un nome al dispositivo, per riconoscerlo (per esempio «Tablet sala»).");
+      return archivioVero.funzione("crea_codice_dispositivo", { r: ristoranteId, nome: String(nome).trim() });
+    },
+    // Del dispositivo si cambiano solo il nome e acceso/spento.
+    async cambiaDispositivo(id, cambi) {
+      const c = {};
+      if ("nome" in cambi) { c.nome = String(cambi.nome || "").trim(); if (!c.nome) throw new ErroreDato("Il nome non può essere vuoto."); }
+      if ("attivo" in cambi) c.attivo = cambi.attivo === true;
+      return archivioVero.modifica("dispositivi", { id: id, ristorante_id: ristoranteId }, c);
     },
 
     async perIConti(impostazioni) {

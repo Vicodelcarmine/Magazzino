@@ -422,6 +422,8 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tastierino.coperti { grid-template-columns: repeat(4, minmax(3.6rem, 5rem)); margin-bottom: .8rem; }
 .tasto-cifra { font-size: 1.6rem; font-weight: 700; min-height: 4rem; border-radius: 14px; }
 .tasto-cifra.scelto { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
+.codice-collega, .codice-grande { font-size: 2rem; font-weight: 700; letter-spacing: .25em; text-align: center; font-variant-numeric: tabular-nums; }
+.codice-grande { display: block; padding: .6rem; border: 2px solid var(--bordo-tasto); border-radius: 14px; user-select: all; }
 .punti { display: flex; gap: .7rem; justify-content: center; min-height: 1.4rem; }
 .punti span { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid var(--bordo-tasto); }
 .punti span.pieno { background: var(--accento); border-color: var(--accento); }
