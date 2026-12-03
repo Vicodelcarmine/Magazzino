@@ -395,7 +395,8 @@ function foglioSconto(c, opz) {
       let dati;
       try { dati = regole.datiSconto(c, libera ? "altro" : motivo, libera ? Number(String(altra.value).trim().replace(",", ".")) : percento, persone); }
       catch (e) { errore.textContent = e.message; return; }
-      const fai = (a) => scrivi(regole.evento("sconto_messo", c.id, dati, chi, a || autorizza)).then((ok) => { if (ok) riapri("Sconto messo: " + dati.etichetta + "."); });
+      // Messo lo sconto la finestra si chiude: nel conto c'è la riga dello sconto, e toccandola si torna qui per scegliere i piatti.
+      const fai = (a) => scrivi(regole.evento("sconto_messo", c.id, dati, chi, a || autorizza));
       // Una percentuale scritta a mano è uno sconto a mano: serve il suo permesso.
       if (libera) return conPermesso("sconti", "Sconto a mano del " + dati.percento + "% sul tavolo " + c.tavolo, fai);
       fai(null);
@@ -425,7 +426,7 @@ function foglioSconto(c, opz) {
         h("button", { type: "button", class: "primario grande", onclick: conferma }, c.sconto ? "Cambia lo sconto" : "Metti lo sconto"),
         c.sconto ? [
           h("div", { class: "azioni" }, h("button", { type: "button", class: "pericolo", onclick: () =>
-            scrivi(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)).then((ok) => { if (ok) riapri("Sconto tolto."); }) }, "Togli lo sconto")),
+            scrivi(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)) }, "Togli lo sconto")),
           h("h4", {}, "Su quali piatti"),
           h("p", { class: "nota" }, "In verde i piatti scontati. Bevande, coperto, aggiunte, baby e specialità restano fuori da soli; toccando un piatto lo cambi a mano."),
           h("div", { class: "scelte" }, c.righe.filter((r) => regole.paganti(r) > 0).map(piatto))] : null));
@@ -443,7 +444,6 @@ function foglioOmaggi(c, opz) {
     const scelte = new Map();
     let motivo = regole.MOTIVI_OMAGGIO[0];
     const corpo = h("div", {});
-    const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioOmaggi(f, { autorizzato: true, autorizza: autorizza, detto: detto }); };
     async function offri(tasto) {
       const da = Array.from(scelte.entries()).filter((x) => x[1] > 0);
       if (!da.length) return;
@@ -452,7 +452,8 @@ function foglioOmaggi(c, opz) {
         { tavolo: c.tavolo, riga_id: id, nome: r.nome, qta: n, valeva: Math.round(regole.prezzoPorzione(r) * n * 100) / 100, motivo: motivo }, chi, autorizza); });
       // Tutte le righe meno l'ultima si scrivono in silenzio; l'ultima ridisegna.
       for (const ev of eventi.slice(0, -1)) { try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { avviso = e.message || "Non salvato."; } }
-      scrivi(eventi[eventi.length - 1]).then((ok) => { if (ok) riapri("Offerto."); });
+      // Fatto: la finestra si chiude e si torna al conto, dove l'omaggio si vede già.
+      scrivi(eventi[eventi.length - 1]);
     }
     function ridisegna() {
       const offribili = c.righe.filter((r) => regole.offribili(r) > 0), gia = c.righe.filter((r) => regole.offerteDi(r) > 0);
@@ -462,7 +463,7 @@ function foglioOmaggi(c, opz) {
         opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
         gia.length ? [h("h4", {}, "Già offerti"), h("div", { class: "scelte" }, gia.map((r) => h("div", { class: "riga-scelta" },
           h("span", { class: "nome-riga" }, h("strong", {}, regole.offerteDi(r) + " × " + r.nome), h("span", { class: "nota" }, r.omaggio || "omaggio")),
-          h("button", { type: "button", class: "leggero", onclick: () => scrivi(regole.evento("riga_non_offerta", c.id, { tavolo: c.tavolo, riga_id: r.id, nome: r.nome, qta: regole.offerteDi(r) }, chi, autorizza)).then((ok) => { if (ok) riapri("Omaggio tolto: " + r.nome + " torna sul conto."); }) }, "Torna a pagamento"))))] : null,
+          h("button", { type: "button", class: "leggero", onclick: () => scrivi(regole.evento("riga_non_offerta", c.id, { tavolo: c.tavolo, riga_id: r.id, nome: r.nome, qta: regole.offerteDi(r) }, chi, autorizza)) }, "Torna a pagamento"))))] : null,
         h("h4", {}, "Cosa offri?"),
         offribili.length ? [
           h("p", { class: "nota" }, "Tocca ciò che offri: ogni tocco ne aggiunge uno, dopo l'ultimo si torna a zero. Va a prezzo zero ma resta ordinato: il magazzino lo scarica lo stesso."),
