@@ -238,7 +238,7 @@ export function conti(eventi) {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
         stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0,
-        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, prenotazione: null, buoni: [] });
+        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, prenotazione: null, buoni: [], pagamentiLettore: [] });
       return;
     }
     const c = per.get(e.conto_id);
@@ -263,7 +263,10 @@ export function conti(eventi) {
       });
     }
     else if (e.tipo === "preconto_stampato") { c.preconti = (c.preconti || 0) + 1; c.preconto_il = e.avvenuto_il; }
-    else if (e.tipo === "conto_incassato") { c.stato = "incassato"; c.chiuso_il = e.avvenuto_il; c.incasso = d; c.incassato_da = e.persona_nome || ""; }
+    else if (e.tipo === "conto_incassato") {
+      c.stato = "incassato"; c.chiuso_il = e.avvenuto_il; c.incasso = d; c.incassato_da = e.persona_nome || "";
+      (Array.isArray(d.pagamenti) ? d.pagamenti : []).forEach((p) => { if (p.pagamento_id && c.pagamentiLettore.indexOf(p.pagamento_id) < 0) c.pagamentiLettore.push(p.pagamento_id); });
+    }
     else if (e.tipo === "sconto_messo") {
       // Uno sconto solo per tavolo, e quello di TheFork prevale: un altro sconto non lo scalza.
       const nuovo = { motivo: d.motivo || "altro", etichetta: d.etichetta || "Sconto", percento: Math.min(100, Math.max(0, Number(d.percento) || 0)),
@@ -285,7 +288,8 @@ export function conti(eventi) {
     else if (e.tipo === "conto_pagamento") {
       if (c.pagamenti.some((x) => x.id === e.id)) return;
       const cosa = d.cosa && typeof d.cosa === "object" ? d.cosa : { tipo: "libero" };
-      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "" });
+      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "", lettore: d.lettore || "" });
+      if (d.pagamento_id) c.pagamentiLettore.push(d.pagamento_id);
       c.pagato = soldi(c.pagato + soldi(d.importo));
       if (cosa.tipo === "quote") c.quotePagate += Math.max(1, Math.round(Number(cosa.quante) || 1));
       if (cosa.tipo === "righe") {
@@ -567,8 +571,10 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
 // I dati dell'evento che chiude un conto pagato a pezzi: le cifre del conto e l'elenco di tutti i pagamenti.
 export function datiChiusura(conto, copertoPrezzo, ultimo) {
   const c = contoInCifre(conto, copertoPrezzo);
-  const fatti = ((conto && conto.pagamenti) || []).map((p) => ({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }));
-  const pagamenti = ultimo ? fatti.concat([{ modo: ultimo.modo, importo: ultimo.importo, cosa: ultimo.cosa }]) : fatti;
+  const fatti = ((conto && conto.pagamenti) || []).map((p) => Object.assign({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }, p.lettore ? { lettore: p.lettore } : {}));
+  // Con la carta resta scritto su quale lettore è passata, e (se l'importo c'è arrivato da solo) l'identità della richiesta.
+  const pagamenti = ultimo ? fatti.concat([Object.assign({ modo: ultimo.modo, importo: ultimo.importo, cosa: ultimo.cosa },
+    ultimo.lettore ? { lettore: ultimo.lettore } : {}, ultimo.pagamento_id ? { pagamento_id: ultimo.pagamento_id } : {})]) : fatti;
   if (!pagamenti.length) throw new Error("Non c'è nessun pagamento.");
   return Object.assign({ tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
     quote: conto.divisione ? conto.divisione.quote : null, pagamenti: pagamenti }, scontoEOmaggi(conto, c), {

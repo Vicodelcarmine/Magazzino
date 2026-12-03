@@ -39,6 +39,7 @@ import * as aggiuntePagina from "./schermate/aggiunte.js";
 import * as stampantiPagina from "./schermate/stampanti.js";
 import * as dispositiviPagina from "./schermate/dispositivi.js";
 import * as giornatePagina from "./schermate/giornate.js";
+import * as lettoriPagina from "./schermate/lettori.js";
 import { vociDaSistemare } from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import { preparaSuono, suona, mostraAvviso } from "./avviso.js";
@@ -253,6 +254,7 @@ async function naviga() {
     else if (sezione === "sala") vista = await salaPagina.sala(ctx, naviga);
     else if (sezione === "aggiunte") vista = await aggiuntePagina.pagina(ctx, naviga);
     else if (sezione === "stampanti") vista = await stampantiPagina.pagina(ctx, naviga, nomeArchivio);
+    else if (sezione === "lettori") vista = await lettoriPagina.pagina(ctx, naviga);
     else if (sezione === "giornate") vista = await giornatePagina.pagina(ctx, naviga);
     else if (sezione === "dispositivi") vista = await dispositiviPagina.pagina(ctx, naviga);
     else if (sezione === "personale") vista = await salaPagina.personale(ctx, naviga);

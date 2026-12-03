@@ -14,6 +14,7 @@ import * as preventivi from "./preventivi.js";
 import * as pos from "./pos/regole.js";
 import * as stampa from "./pos/stampa.js";
 import { movimentiPerIConti } from "./pos/vendite.js";
+import * as regoleLettori from "./pos/lettori.js";
 
 export class ErroreDato extends Error {}
 
@@ -734,6 +735,24 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     async accodaStampe(fogli) {
       if (!fogli.length) return [];
       return archivio.inserisci("stampe_coda", fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f)));
+    },
+    // ----- lettori di carte e pagamenti mandati al lettore (vedi pos/lettori.js e 0035_lettori.sql) -----
+    async lettori() { return tutta("lettori"); },
+    async salvaLettore(input) {
+      const tutti = await tutta("lettori");
+      const dati = controlla(regoleLettori.lettore(input, tutti));
+      if (input.id) return modifica("lettori", input.id, dati);
+      return (await archivio.inserisci("lettori", Object.assign({ id: nuovoId(), ordine: tutti.length }, qui, dati)))[0];
+    },
+    // fresche: richiede subito le novità (lo stato lo cambia la centralina, da fuori).
+    async pagamenti(fresche) { if (fresche) daRivedere.add("pagamenti_coda"); return tutta("pagamenti_coda"); },
+    // Chiede a un lettore di incassare. Qui serve la rete davvero: senza, la richiesta non si mette in coda sul
+    // dispositivo (partirebbe chissà quando, col cliente già andato via).
+    async chiediPagamento(richiesta) {
+      const riga = Object.assign({ id: nuovoId(), autore_id: archivioVero.utente().id }, qui, richiesta);
+      const fatte = await archivioVero.inserisci("pagamenti_coda", riga);
+      daRivedere.add("pagamenti_coda");
+      return (fatte && fatte[0]) || riga;
     },
     // La chiave con cui la centralina si presenta: si vede una volta sola, quelle di prima smettono di valere.
     creaChiaveCentralina() { return archivioVero.funzione("crea_chiave_centralina", { r: ristoranteId }); },

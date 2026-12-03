@@ -17,6 +17,7 @@ import { vistaConto, leggiBozza } from "./comanda.js";
 import { euro } from "../numeri.js";
 import * as portaMenu from "./porta-menu.js";
 import * as giornata from "./giornata.js";
+import * as regoleLettori from "./lettori.js";
 import * as stampa from "./stampa.js";
 
 const radice = document.getElementById("app");
@@ -625,7 +626,11 @@ function foglioOmaggi(c, opz) {
 }
 
 // opz: { autorizzato, autorizza, scheda, detto } quando si riapre dopo un pagamento parziale (il permesso è già stato dato).
-function foglioIncasso(c, opz) {
+async function foglioIncasso(c, opz) {
+  // I lettori di carte fra cui scegliere (se non si leggono, si incassa come senza lettori).
+  let lettoriAttivi = [];
+  try { lettoriAttivi = regoleLettori.attivi(await ctx.dati.lettori()); } catch (e) { lettoriAttivi = []; }
+  opz = Object.assign({}, opz, { lettori: lettoriAttivi });
   if (leggiBozza(c.id).length) { avviso = "Su questo tavolo ci sono piatti scelti ma non ancora inviati: inviali o toglili prima di incassare."; return disegna(); }
   if (!(cifre(c).totale > 0) && !c.pagamenti.length) { avviso = "Questo conto è a zero: non c'è niente da incassare. Se è stato aperto per sbaglio, annullalo dal tasto Tavolo."; return disegna(); }
   if (opz && opz.autorizzato) return disegnaIncasso(c, opz.autorizza || null, opz);
@@ -638,6 +643,8 @@ function disegnaIncasso(c, autorizza, opz) {
   let scheda = opz.scheda || (c.divisione ? "romana" : "tutto");
   if (scheda === "righe" && !aRighe) scheda = "tutto";
   let modo = null, cambiaQuote = false, copertiScelti = 0;
+  const lettori = opz.lettori || [];
+  let lettore = lettori[0] || null;   // con la carta: su quale lettore
   const quoteScelte = new Set(), righeScelte = new Map();
   const corpo = h("div", {});
   const errore = h("p", { class: "errore", role: "alert" });
@@ -675,6 +682,12 @@ function disegnaIncasso(c, autorizza, opz) {
     let p;
     try { p = regole.datiPagamento(c, prezzo, modo, cosa()); } catch (e) { errore.textContent = e.message; return; }
     tasto.disabled = true;   // due tocchi veloci non incassano due volte
+    // Con la carta resta scritto su quale lettore è passata. Se è un lettore a cui l'importo arriva da solo, non si
+    // scrive niente adesso: si manda l'importo al lettore e si aspetta che dica com'è andata.
+    if (modo === "carta" && lettore) {
+      p.dati.lettore = lettore.nome;
+      if (regoleLettori.automatico(lettore)) return mandaAlLettore(c, lettore, p.dati, autorizza, (detto) => { errore.textContent = detto; tasto.disabled = false; });
+    }
     const fai = (chiAutorizza) => {
       if (p.chiude) { vista = "sala"; contoAperto = null; return scrivi(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza)); }
       return scrivi(regole.evento("conto_pagamento", c.id, p.dati, chi, chiAutorizza)).then((ok) => { if (ok) riapri("Segnati " + euro(p.dati.importo) + " · " + regole.MODI[modo] + "."); });
@@ -690,7 +703,8 @@ function disegnaIncasso(c, autorizza, opz) {
     const p = adesso();
     somma.replaceChildren(h("span", {}, "Da incassare adesso"), h("strong", {}, p ? euro(p.dati.importo) : "—"));
     tasto.disabled = !modo || !p;
-    tasto.textContent = !p ? "Scegli cosa pagano" : (!modo ? "Scegli come pagano" : "Incassa " + euro(p.dati.importo) + (p.chiude ? " e libera il tavolo" : ""));
+    const sulLettore = modo === "carta" && regoleLettori.automatico(lettore);
+    tasto.textContent = !p ? "Scegli cosa pagano" : (!modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : "Incassa " + euro(p.dati.importo) + (p.chiude ? " e libera il tavolo" : "")));
     calcolaResto();
   }
   const linguetta = (id, testo, spento) => h("button", { type: "button", class: "spia" + (scheda === id ? " accesa" : ""), disabled: !!spento, "aria-pressed": scheda === id ? "true" : "false",
@@ -752,6 +766,10 @@ function disegnaIncasso(c, autorizza, opz) {
       h("div", { class: "dose" }, Object.keys(regole.MODI).map((m) => h("button", { type: "button", class: "spia" + (modo === m ? " accesa" : ""), "aria-pressed": modo === m ? "true" : "false",
         onclick: () => { modo = m; ridisegna(); } }, ({ contanti: "💶 ", carta: "💳 ", amici: "🤝 " }[m] || "") + regole.MODI[m]))),
       modo === "contanti" ? [h("div", { class: "dose" }, ricevuti), resto] : null,
+      modo === "carta" && lettori.length ? [h("h4", {}, "Su quale lettore?"),
+        h("div", { class: "dose" }, lettori.map((l) => h("button", { type: "button", class: "spia" + (lettore && lettore.id === l.id ? " accesa" : ""), "aria-pressed": lettore && lettore.id === l.id ? "true" : "false",
+          onclick: () => { lettore = l; ridisegna(); } }, l.nome))),
+        h("p", { class: "nota" }, regoleLettori.automatico(lettore) ? "L'importo arriva sul lettore da solo: poi si aspetta la carta." : "Su questo lettore l'importo si digita a mano: premi Incassa quando la carta è passata.")] : null,
       modo === "amici" ? h("p", { class: "nota" }, "Offerto: resta scritto come incasso e come merce consumata, ma non andrà sullo scontrino.") : null,
       errore, somma, tasto,
       h("p", { class: "nota" }, "Ogni pagamento resta nel registro col tuo nome. Lo scontrino fiscale, per ora, si fa ancora sulla cassa di adesso.")));
@@ -760,10 +778,76 @@ function disegnaIncasso(c, autorizza, opz) {
   ridisegna();
   foglio("Incassa il tavolo " + c.tavolo, corpo);
 }
+// ----- pagamenti mandati al lettore di carte (vedi lettori.js) -----
+// Mette la richiesta in coda per la centralina e apre la finestra d'attesa. Se non parte (manca la rete), lo dice.
+async function mandaAlLettore(c, l, pagamento, autorizza, nonPartito) {
+  let riga;
+  try { riga = await ctx.dati.chiediPagamento(regoleLettori.richiesta(l, c, pagamento)); }
+  catch (e) { return nonPartito((e && e.tipo === "rete" ? "Senza rete l'importo non può arrivare al lettore. " : ((e && e.message) || "Non partito") + ". ") + "Puoi digitarlo sul lettore e scegliere un lettore «a mano»."); }
+  attendiLettore(c.id, riga.id, autorizza);
+}
+// Scrive nel registro un pagamento che il lettore ha già incassato. L'identità della riga è quella della richiesta:
+// se due casse lo scrivono insieme, nel registro ne resta una sola.
+async function registraPagamentoLettore(contoId, riga, autorizza) {
+  const c = await contoFresco(contoId);
+  if (!c || c.stato !== "aperto" || c.pagamentiLettore.indexOf(riga.id) >= 0) return true;
+  const imp = prezzoC(), d = regoleLettori.datiDi(riga).pagamento || {};
+  const pagamento = Object.assign({ modo: "carta", cosa: { tipo: "libero" } }, d, { importo: Math.round(Number(riga.importo) * 100) / 100, lettore: riga.lettore, pagamento_id: riga.id });
+  const chiude = pagamento.importo >= regole.restaDaPagare(c, imp) - 0.004;
+  const ev = Object.assign(chiude ? regole.evento("conto_incassato", c.id, regole.datiChiusura(c, imp, pagamento), chi, autorizza)
+    : regole.evento("conto_pagamento", c.id, pagamento, chi, autorizza), { id: riga.id });
+  if (chiude && contoAperto === c.id) { vista = "sala"; contoAperto = null; }
+  return scrivi(ev);
+}
+let attesaLettore = null;
+function attendiLettore(contoId, pagamentoId, autorizza) {
+  clearInterval(attesaLettore);
+  const stato = h("p", { class: "somma-incasso" }), sotto = h("div", {});
+  foglio("Lettore di carte", stato, sotto);
+  const mioFoglio = foglioAperto;
+  const ferma = () => { clearInterval(attesaLettore); attesaLettore = null; };
+  let occupato = false;
+  async function guarda() {
+    if (foglioAperto !== mioFoglio) return ferma();
+    if (occupato) return;
+    occupato = true;
+    try {
+      const riga = (await ctx.dati.pagamenti(true)).find((p) => p.id === pagamentoId);
+      if (!riga || foglioAperto !== mioFoglio) return;
+      stato.replaceChildren(h("span", {}, riga.lettore + " · " + (regoleLettori.IN_PAROLE[riga.stato] || riga.stato)), h("strong", {}, euro(riga.importo)));
+      if (riga.stato === "pagato") { ferma(); await registraPagamentoLettore(contoId, riga, autorizza); avviso = ""; return; }
+      if (riga.stato === "rifiutato" || riga.stato === "errore") {
+        ferma();
+        const c = await contoFresco(contoId);
+        sotto.replaceChildren(h("p", { class: "errore", role: "alert" }, riga.esito || "Il pagamento non è andato a buon fine."),
+          h("div", { class: "azioni colonna" },
+            c && c.stato === "aperto" ? h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c, { autorizzato: true, autorizza: autorizza }) }, "Torna all'incasso (riprova, o un altro modo)") : null,
+            h("button", { type: "button", onclick: chiudiFoglio }, "Chiudi")));
+        return;
+      }
+      sotto.replaceChildren(h("p", { class: "nota" }, "Se il cliente ci ripensa, annulla dal lettore (tasto rosso): qui compare «non pagato»."),
+        h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => { ferma(); chiudiFoglio(); disegna(); } }, "Chiudi questa finestra e continua a lavorare")),
+        h("p", { class: "nota" }, "Il pagamento va avanti lo stesso: lo ritrovi nel conto del tavolo."));
+    } catch (e) { /* un giro a vuoto: si riprova */ } finally { occupato = false; }
+  }
+  guarda();
+  attesaLettore = setInterval(guarda, 2000);
+}
+// Nel conto: i pagamenti al lettore ancora in corso, e quelli che il lettore ha incassato ma la cassa non ha ancora scritto.
+function avvisiLettore(c, coda) {
+  const s = regoleLettori.sospesi(coda, c);
+  return [
+    s.daRegistrare.map((p) => h("p", { class: "nota avviso riga-avviso" }, "Il lettore " + p.lettore + " ha incassato " + euro(p.importo) + ", ma non è ancora scritto sul conto.",
+      h("button", { type: "button", class: "primario", onclick: () => conPermesso("incassa", "Scrivere sul conto l'incasso del lettore (" + euro(p.importo) + ")", (a) => registraPagamentoLettore(c.id, p, a)) }, "Scrivilo sul conto"))),
+    s.inCorso.map((p) => h("p", { class: "nota avviso riga-avviso" }, "Pagamento in corso sul lettore " + p.lettore + ": " + euro(p.importo) + ".",
+      h("button", { type: "button", onclick: () => attendiLettore(c.id, p.id, null) }, "Guarda")))];
+}
+
 // Ciò che sta in fondo al conto aperto: le cifre, chi ha già pagato, e i due tasti.
-function azioniConto(c) {
+function azioniConto(c, coda) {
   return h("div", { class: "scheda conto-cifre" },
     h("h3", {}, "Conto"),
+    avvisiLettore(c, coda),
     vociConto(c, true),
     regole.prezzoCoperto(ctx.ristorante) ? null : h("p", { class: "nota avviso" }, "Il coperto non ha ancora un prezzo, quindi non va sul conto. Lo scrive il titolare dal magazzino: Sala → Coperto."),
     c.divisione ? h("p", { class: "nota" }, "Diviso alla romana in " + c.divisione.quote + ".") : null,
@@ -866,6 +950,8 @@ function vociGiornata(r, k) {
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Contanti"), h("strong", {}, euro(r.incassi.contanti))),
       h("li", { class: "voce" }, h("span", {}, "Carta"), h("strong", {}, euro(r.incassi.carta))),
+      Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
+        ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
       r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Amici (offerto, non fiscale)"), h("strong", {}, euro(r.incassi.amici))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale)))),
     h("ul", { class: "voci" },
@@ -1135,9 +1221,11 @@ async function disegna() {
       const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
       const s = regole.sala(tavoli, eventi);
       const c = regole.conti(eventi).get(contoAperto);
+      let codaLettori = [];
+      try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
-        azioniTavolo: () => foglioConto(null, c, s), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
+        azioniTavolo: () => foglioConto(null, c, s), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c, codaLettori), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;

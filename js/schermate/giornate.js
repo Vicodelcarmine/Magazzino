@@ -9,6 +9,7 @@ const voce = (nome, valore, classe) => h("li", { class: "voce" }, h("span", {}, 
 function cifre(r, k) {
   return [
     h("ul", { class: "voci" }, voce("Contanti", euro(r.incassi.contanti)), voce("Carta", euro(r.incassi.carta)),
+      Object.keys(r.perLettore || {}).filter((l) => l !== "non indicato").length ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
       r.incassi.amici ? voce("Amici (offerto, non fiscale)", euro(r.incassi.amici)) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale)))),
     h("ul", { class: "voci" }, voce("Sconti dati", euro(r.sconti)), voce("Omaggi", euro(r.omaggi)),

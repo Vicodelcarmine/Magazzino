@@ -33,13 +33,16 @@ const PREDEFINITI = {
   stampanti: { indirizzo: "", porta: 9100, categorie: "[]", preconti: false, attiva: true },
   stampe_coda: { stampante_id: null, stampante: "", porta: 9100, titolo: "", conto_id: null, riferimento: "", stato: "da_stampare",
     errore: "", tentativi: 0, stampata_il: null },
+  lettori: { tipo: "manuale", attivo: true, ordine: 0 },
+  pagamenti_coda: { lettore_id: null, lettore: "", tipo: "", descrizione: "", conto_id: null, dati: "{}", stato: "da_inviare", esito: "", transazione: "" },
 };
 const DATE = { fornitori: ["creato_il", "aggiornato_il"], articoli: ["creato_il", "aggiornato_il"],
   piatti: ["creato_il", "aggiornato_il"], collegamenti_piatto: ["creato_il"], prezzi: ["creato_il"],
   righe_ricetta: ["valida_dal", "creato_il"], movimenti: ["registrato_il"],
   abbinamenti_fornitore: ["creato_il", "aggiornato_il"], fatture: ["creato_il", "aggiornato_il"],
   ordini: ["creato_il", "aggiornato_il"], sala_tavoli: ["creato_il", "aggiornato_il"], personale: ["creato_il", "aggiornato_il"],
-  cassa_eventi: ["registrato_il"], stampanti: ["creato_il", "aggiornato_il"], stampe_coda: ["creato_il", "aggiornato_il"] };
+  cassa_eventi: ["registrato_il"], stampanti: ["creato_il", "aggiornato_il"], stampe_coda: ["creato_il", "aggiornato_il"],
+  lettori: ["creato_il", "aggiornato_il"], pagamenti_coda: ["creato_il", "aggiornato_il"] };
 
 export function conPredefiniti(tabella, riga, quando) {
   const out = Object.assign({}, PREDEFINITI[tabella] || {}, riga);
@@ -139,6 +142,6 @@ export function descrivi(op) {
   const cosa = { articoli: "articolo", piatti: "piatto", fornitori: "fornitore", righe_ricetta: "riga di ricetta", prezzi: "prezzo", collegamenti_piatto: "collegamento di un piatto",
     abbinamenti_fornitore: "codice di un fornitore", fatture: "fattura", ordini: "ordine",
     sala_tavoli: "tavolo", personale: "persona", cassa_eventi: "riga del registro di cassa",
-    stampanti: "stampante", stampe_coda: "foglio da stampare" }[op.tabella] || op.tabella;
+    stampanti: "stampante", stampe_coda: "foglio da stampare", lettori: "lettore di carte", pagamenti_coda: "pagamento da mandare al lettore" }[op.tabella] || op.tabella;
   return (op.tipo === "inserisci" ? "Nuovo " : "Modifica a ") + cosa + (r.nome ? " «" + r.nome + "»" : "");
 }
