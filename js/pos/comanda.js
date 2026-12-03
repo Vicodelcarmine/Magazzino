@@ -214,6 +214,7 @@ export async function vistaConto(env) {
             (r.uscita || 1) > 1 && r.fine !== true ? h("span", { class: "bollo turno-" + (r.uscita || 1) }, (r.uscita || 1) + "ª portata") : null,
             r.tolte ? h("span", { class: "bollo rifiutato" }, r.tolte === r.qta ? "tolta" : r.tolte + " tolte") : null),
           h("span", { class: "numero" }, euro(regole.totaleRiga(r))),
+          regole.offerteDi(r) ? h("span", { class: "bollo attivo" }, "🎁 " + (regole.offerteDi(r) >= restano ? "omaggio" : regole.offerteDi(r) + " in omaggio")) : null,
           r.pagate ? h("span", { class: "bollo attivo" }, r.pagate >= restano ? "pagato" : r.pagate + " pagat" + (r.pagate === 1 ? "o" : "i")) : null,
           restano - (r.pagate || 0) > 0 ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
       }))] : null)),

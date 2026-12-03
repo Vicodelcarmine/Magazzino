@@ -313,7 +313,7 @@ function chiamaTurno(c, portata) {
   });
 }
 // ----- il conto: cifre, preconto, incasso -----
-const cifre = (c) => regole.contoInCifre(c, regole.prezzoCoperto(ctx.ristorante));
+const cifre = (c) => regole.contoInCifre(c, regole.impostazioniConto(ctx.ristorante));
 // La finestra dei coperti di un tavolo già aperto: la stessa da «Tavolo…» e dalla riga del coperto nel conto.
 function cambiaCoperti(c) {
   foglio("Tavolo " + c.tavolo + " — quanti coperti?",
@@ -325,6 +325,11 @@ function vociConto(c, toccabile) {
   const coperto = [h("span", {}, "Coperto: " + k.coperti + " × " + euro(k.copertoPrezzo), toccabile ? h("span", { class: "nota" }, " · tocca per cambiare") : null), h("strong", {}, euro(k.coperto))];
   return h("ul", { class: "voci" },
     h("li", { class: "voce" }, h("span", {}, "Piatti e bevande"), h("strong", {}, euro(k.piatti))),
+    !c.sconto ? null : (toccabile
+      ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", onclick: () => foglioSconto(c) },
+        h("span", {}, "Sconto: " + regole.scontoInParole(c), h("span", { class: "nota" }, " · tocca per cambiare")), h("strong", {}, "− " + euro(k.sconto))))
+      : h("li", { class: "voce" }, h("span", {}, "Sconto: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto)))),
+    k.omaggi > 0 ? h("li", { class: "voce" }, h("span", {}, "Omaggi (non si pagano)"), h("strong", { class: "nota" }, euro(k.omaggi))) : null,
     // Senza un prezzo il coperto non può andare sul conto: lo si dice, invece di tacere (i coperti si contano lo stesso).
     !k.copertoPrezzo ? (toccabile ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", onclick: () => cambiaCoperti(c) },
       h("span", {}, "Coperti: " + k.coperti, h("span", { class: "nota" }, " · tocca per cambiare")), h("strong", { class: "nota" }, "coperto senza prezzo"))) : null) : (toccabile
@@ -340,7 +345,7 @@ function stampaPreconto(c) {
     const romana = { quote: c.divisione ? c.divisione.quote : 0, aTesta: libere.length ? libere[0].importo : 0, pagato: c.pagato, resta: regole.restaDaPagare(c, prezzo) };
     let stampanti = [];
     try { stampanti = await ctx.dati.stampanti(); } catch (e) { stampanti = []; }
-    const unico = stampa.foglioPreconto(c, regole.righeDelConto(c), k, ctx.ristorante, chi, adesso, stampanti, romana);
+    const unico = stampa.foglioPreconto(c, regole.righeDelConto(c), Object.assign({}, k, { scontoTesto: regole.scontoInParole(c) }), ctx.ristorante, chi, adesso, stampanti, romana);
     if (!unico) { chiudiFoglio(); avviso = "Non c'è una stampante dei preconti: si sceglie dal magazzino, pagina Stampanti."; return disegna(); }
     const manda = (fogli) => {
       const id = nuovoId();
@@ -358,7 +363,8 @@ function stampaPreconto(c) {
   });
 }
 
-const prezzoC = () => regole.prezzoCoperto(ctx.ristorante);
+// Ciò che serve per fare i conti di un tavolo: prezzo del coperto e categorie che si scontano.
+const prezzoC = () => regole.impostazioniConto(ctx.ristorante);
 async function contoFresco(id) { return regole.conti(await ctx.dati.eventiCassa()).get(id); }
 // Chi ha già pagato resta in vista, barrato: «chi è andato via ha pagato 13,10 € in contanti».
 function elencoPagamenti(c) {
@@ -370,6 +376,112 @@ function elencoPagamenti(c) {
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Già pagati"), h("strong", {}, euro(c.pagato))),
       h("li", { class: "voce totale" }, h("span", {}, "Restano"), h("strong", {}, euro(regole.restaDaPagare(c, prezzoC())))))];
+}
+
+// ----- sconto del tavolo -----
+// Lo sconto si sceglie da un elenco di motivi e percentuali; i conti (quali piatti, in che proporzione) li fa la cassa.
+const SCONTI_PRONTI = [["thefork", [50, 30]], ["regalo", [50, 30, 20, 10]], ["buono", [20, 15, 10]], ["club", [20, 15, 10]]];
+function foglioSconto(c, opz) {
+  const apri = (autorizza) => {
+    let motivo = c.sconto ? c.sconto.motivo : null, percento = c.sconto ? c.sconto.percento : null, persone = c.sconto ? c.sconto.persone : 0;
+    const altra = h("input", { type: "text", inputmode: "decimal", placeholder: "altra %", class: "corto", "aria-label": "Altra percentuale" });
+    const errore = h("p", { class: "errore", role: "alert" });
+    const corpo = h("div", {});
+    const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioSconto(f, { autorizzato: true, autorizza: autorizza, detto: detto }); };
+    const imp = prezzoC();
+    function conferma() {
+      errore.textContent = "";
+      const libera = String(altra.value).trim() !== "";
+      let dati;
+      try { dati = regole.datiSconto(c, libera ? "altro" : motivo, libera ? Number(String(altra.value).trim().replace(",", ".")) : percento, persone); }
+      catch (e) { errore.textContent = e.message; return; }
+      const fai = (a) => scrivi(regole.evento("sconto_messo", c.id, dati, chi, a || autorizza)).then((ok) => { if (ok) riapri("Sconto messo: " + dati.etichetta + "."); });
+      // Una percentuale scritta a mano è uno sconto a mano: serve il suo permesso.
+      if (libera) return conPermesso("sconti", "Sconto a mano del " + dati.percento + "% sul tavolo " + c.tavolo, fai);
+      fai(null);
+    }
+    function piatto(r) {
+      const si = regole.rigaScontata(r, imp.scontabili), aMano = r.scontata === true || r.scontata === false;
+      return h("button", { type: "button", class: "riga-scelta" + (si ? " scelta-tutta" : ""), "aria-pressed": si ? "true" : "false",
+        onclick: () => conPermesso("sconti", (si ? "Togliere dallo sconto " : "Scontare ") + r.nome, (a) =>
+          scrivi(regole.evento("riga_sconto", c.id, { tavolo: c.tavolo, riga_id: r.id, nome: r.nome, scontata: !si }, chi, a || autorizza)).then((ok) => { if (ok) riapri(r.nome + (si ? ": a prezzo pieno." : ": scontato.")); })) },
+        h("span", { class: "nome-riga" }, h("strong", {}, regole.paganti(r) + " × " + r.nome), h("span", { class: "nota" }, (si ? "scontato" : "prezzo pieno") + (aMano ? " · deciso a mano" : ""))),
+        h("span", { class: "numero" }, euro(regole.totaleRiga(r))));
+    }
+    function ridisegna() {
+      const k = cifre(c);
+      corpo.replaceChildren(h("div", {},
+        opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
+        c.sconto ? h("ul", { class: "voci" }, h("li", { class: "voce" }, h("span", {}, "Adesso: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto)))) : null,
+        h("h4", {}, "Che sconto è?"),
+        SCONTI_PRONTI.map(([m, percentuali]) => h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, regole.MOTIVI_SCONTO[m]),
+          percentuali.map((p) => h("button", { type: "button", class: "spia" + (motivo === m && percento === p && !altra.value ? " accesa" : ""), onclick: () => { motivo = m; percento = p; altra.value = ""; ridisegna(); } }, p + "%")))),
+        h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, "Altro"), altra),
+        h("h4", {}, "Per quante persone vale?"),
+        h("p", { class: "nota" }, "Se vale per meno persone di quante sono a tavola (prenotati 4, a tavola 6), lo sconto si applica in proporzione."),
+        h("div", { class: "dose" }, h("button", { type: "button", class: "spia" + (!persone ? " accesa" : ""), onclick: () => { persone = 0; ridisegna(); } }, "Tutto il tavolo"),
+          Array.from({ length: Math.max(0, Math.min(c.coperti, 12) - 1) }, (_, i) => i + 1).map((n) => h("button", { type: "button", class: "spia" + (persone === n ? " accesa" : ""), onclick: () => { persone = n; ridisegna(); } }, String(n)))),
+        errore,
+        h("button", { type: "button", class: "primario grande", onclick: conferma }, c.sconto ? "Cambia lo sconto" : "Metti lo sconto"),
+        c.sconto ? [
+          h("div", { class: "azioni" }, h("button", { type: "button", class: "pericolo", onclick: () =>
+            scrivi(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)).then((ok) => { if (ok) riapri("Sconto tolto."); }) }, "Togli lo sconto")),
+          h("h4", {}, "Su quali piatti"),
+          h("p", { class: "nota" }, "In verde i piatti scontati. Bevande, coperto, aggiunte, baby e specialità restano fuori da soli; toccando un piatto lo cambi a mano."),
+          h("div", { class: "scelte" }, c.righe.filter((r) => regole.paganti(r) > 0).map(piatto))] : null));
+    }
+    ridisegna();
+    foglio("Sconto sul tavolo " + c.tavolo, corpo);
+  };
+  if (opz && opz.autorizzato) return apri(opz.autorizza || null);
+  conPermesso("abbina", "Mettere uno sconto sul tavolo " + c.tavolo, apri);
+}
+
+// ----- omaggi: si decide al conto cosa offrire, fra ciò che è stato ordinato -----
+function foglioOmaggi(c, opz) {
+  const apri = (autorizza) => {
+    const scelte = new Map();
+    let motivo = regole.MOTIVI_OMAGGIO[0];
+    const corpo = h("div", {});
+    const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioOmaggi(f, { autorizzato: true, autorizza: autorizza, detto: detto }); };
+    async function offri(tasto) {
+      const da = Array.from(scelte.entries()).filter((x) => x[1] > 0);
+      if (!da.length) return;
+      tasto.disabled = true;
+      const eventi = da.map(([id, n]) => { const r = c.righe.find((x) => x.id === id); return regole.evento("riga_offerta", c.id,
+        { tavolo: c.tavolo, riga_id: id, nome: r.nome, qta: n, valeva: Math.round(regole.prezzoPorzione(r) * n * 100) / 100, motivo: motivo }, chi, autorizza); });
+      // Tutte le righe meno l'ultima si scrivono in silenzio; l'ultima ridisegna.
+      for (const ev of eventi.slice(0, -1)) { try { await ctx.dati.registraEvento(ev, dispositivo()); } catch (e) { avviso = e.message || "Non salvato."; } }
+      scrivi(eventi[eventi.length - 1]).then((ok) => { if (ok) riapri("Offerto."); });
+    }
+    function ridisegna() {
+      const offribili = c.righe.filter((r) => regole.offribili(r) > 0), gia = c.righe.filter((r) => regole.offerteDi(r) > 0);
+      const valore = Array.from(scelte.entries()).reduce((t, [id, n]) => t + regole.prezzoPorzione(c.righe.find((x) => x.id === id)) * n, 0);
+      const quante = Array.from(scelte.values()).reduce((t, n) => t + n, 0);
+      corpo.replaceChildren(h("div", {},
+        opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
+        gia.length ? [h("h4", {}, "Già offerti"), h("div", { class: "scelte" }, gia.map((r) => h("div", { class: "riga-scelta" },
+          h("span", { class: "nome-riga" }, h("strong", {}, regole.offerteDi(r) + " × " + r.nome), h("span", { class: "nota" }, r.omaggio || "omaggio")),
+          h("button", { type: "button", class: "leggero", onclick: () => scrivi(regole.evento("riga_non_offerta", c.id, { tavolo: c.tavolo, riga_id: r.id, nome: r.nome, qta: regole.offerteDi(r) }, chi, autorizza)).then((ok) => { if (ok) riapri("Omaggio tolto: " + r.nome + " torna sul conto."); }) }, "Torna a pagamento"))))] : null,
+        h("h4", {}, "Cosa offri?"),
+        offribili.length ? [
+          h("p", { class: "nota" }, "Tocca ciò che offri: ogni tocco ne aggiunge uno, dopo l'ultimo si torna a zero. Va a prezzo zero ma resta ordinato: il magazzino lo scarica lo stesso."),
+          h("div", { class: "scelte" }, offribili.map((r) => {
+            const n = scelte.get(r.id) || 0, max = regole.offribili(r);
+            return h("button", { type: "button", class: "riga-scelta" + (n <= 0 ? "" : (n < max ? " scelta-parte" : " scelta-tutta")), onclick: () => { scelte.set(r.id, regole.toccoRiga(n, max)); ridisegna(); } },
+              h("span", { class: "conta" }, n + " / " + max), h("span", { class: "nome-riga" }, h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : null),
+              h("span", { class: "numero" }, euro(regole.prezzoPorzione(r) * (n || max))));
+          })),
+          h("h4", {}, "Perché?"),
+          h("div", { class: "dose" }, regole.MOTIVI_OMAGGIO.map((m) => h("button", { type: "button", class: "spia" + (motivo === m ? " accesa" : ""), onclick: () => { motivo = m; ridisegna(); } }, m))),
+          h("button", { type: "button", class: "primario grande", disabled: !quante, onclick: (ev) => offri(ev.currentTarget) }, quante ? "Offri " + quante + (quante === 1 ? " cosa" : " cose") + " (" + euro(valore) + ")" : "Tocca cosa offri")]
+          : h("p", { class: "nota" }, "Su questo tavolo non c'è niente che si possa ancora offrire. Per offrire qualcosa di nuovo, ordinalo come una comanda e poi torna qui.")));
+    }
+    ridisegna();
+    foglio("Offri sul tavolo " + c.tavolo, corpo);
+  };
+  if (opz && opz.autorizzato) return apri(opz.autorizza || null);
+  conPermesso("sconti", "Offrire qualcosa al tavolo " + c.tavolo, apri);
 }
 
 // opz: { autorizzato, autorizza, scheda, detto } quando si riapre dopo un pagamento parziale (il permesso è già stato dato).
@@ -462,7 +574,7 @@ function disegnaIncasso(c, autorizza, opz) {
         c.quotePagate ? null : h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => { cambiaQuote = true; ridisegna(); } }, "Cambia il numero di quote"))];
     }
     if (scheda === "righe") {
-      const righe = regole.righeDaPagare(c), copertiLiberi = prezzo ? Math.max(0, k.coperti - c.copertiPagati) : 0;
+      const righe = regole.righeDaPagare(c, prezzo), copertiLiberi = k.copertoPrezzo ? Math.max(0, k.coperti - c.copertiPagati) : 0;
       // Un tocco = una in più; passato il massimo torna a zero. Giallo = una parte della riga, verde = tutta.
       const classe = (n, max) => (n <= 0 ? "" : (n < max ? " scelta-parte" : " scelta-tutta"));
       return [
@@ -476,10 +588,10 @@ function disegnaIncasso(c, autorizza, opz) {
               h("span", { class: "nome-riga" }, h("strong", {}, r.nome), varianti ? h("span", { class: "varianti" }, varianti) : null, x.pagate ? h("span", { class: "nota" }, x.pagate + " già pagat" + (x.pagate === 1 ? "o" : "i")) : null),
               h("span", { class: "numero" }, euro(x.prezzo * (n || x.residuo))));
           }),
-          prezzo && c.copertiPagati ? h("div", { class: "riga-scelta pagato" }, h("s", {}, c.copertiPagati + " × Coperto"), h("span", { class: "nota" }, "pagato"), h("s", { class: "numero" }, euro(prezzo * c.copertiPagati))) : null,
+          k.copertoPrezzo && c.copertiPagati ? h("div", { class: "riga-scelta pagato" }, h("s", {}, c.copertiPagati + " × Coperto"), h("span", { class: "nota" }, "pagato"), h("s", { class: "numero" }, euro(k.copertoPrezzo * c.copertiPagati))) : null,
           copertiLiberi ? h("button", { type: "button", class: "riga-scelta" + classe(copertiScelti, copertiLiberi), onclick: () => { copertiScelti = regole.toccoRiga(copertiScelti, copertiLiberi); ridisegna(); } },
             h("span", { class: "conta" }, copertiScelti + " / " + copertiLiberi), h("span", { class: "nome-riga" }, h("strong", {}, "Coperto")),
-            h("span", { class: "numero" }, euro(prezzo * (copertiScelti || copertiLiberi)))) : null)];
+            h("span", { class: "numero" }, euro(k.copertoPrezzo * (copertiScelti || copertiLiberi)))) : null)];
     }
     if (scheda === "libero") return [h("p", { class: "nota" }, "Un importo a scelta, fino a " + euro(resta) + ": per chi paga una parte in contanti e una con la carta."), h("div", { class: "dose" }, libero)];
     return [h("p", { class: "nota" }, c.pagato ? "Tutto quello che resta: " + euro(resta) + "." : "Tutto il conto in una volta.")];
@@ -517,6 +629,9 @@ function azioniConto(c) {
     c.divisione ? h("p", { class: "nota" }, "Diviso alla romana in " + c.divisione.quote + ".") : null,
     elencoPagamenti(c),
     c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
+    h("div", { class: "azioni" },
+      h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto ? "％ Cambia lo sconto" : "％ Sconto"),
+      h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri")),
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
       h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c) }, c.pagamenti.length ? "💶 Incassa il resto" : "💶 Incassa e chiudi")));

@@ -119,6 +119,11 @@ export const EVENTI = {
   conto_incassato: "Conto incassato",
   conto_diviso: "Conto diviso alla romana",
   conto_pagamento: "Pagamento di una parte del conto",
+  sconto_messo: "Sconto messo sul conto",
+  sconto_tolto: "Sconto tolto dal conto",
+  riga_sconto: "Piatto scontato o no, deciso a mano",
+  riga_offerta: "Omaggio",
+  riga_non_offerta: "Omaggio tolto",
 };
 
 // ----- le righe della comanda -----
@@ -136,7 +141,11 @@ const acceso = (x) => x === true || x === 1;
 export function prezzoPorzione(riga) {
   return soldi((Number(riga.prezzo) || 0) + (riga.aggiunte || []).reduce((s, a) => s + (Number(a.prezzo) || 0), 0));
 }
-export function totaleRiga(riga) { return soldi(prezzoPorzione(riga) * Math.max(0, (Number(riga.qta) || 0) - (Number(riga.tolte) || 0))); }
+// Le porzioni di una riga ancora sul tavolo, quelle offerte (omaggi) e quelle che si pagano.
+export function vive(riga) { return Math.max(0, (Number(riga.qta) || 0) - (Number(riga.tolte) || 0)); }
+export function offerteDi(riga) { return Math.min(vive(riga), Math.max(0, Number(riga.offerte) || 0)); }
+export function paganti(riga) { return vive(riga) - offerteDi(riga); }
+export function totaleRiga(riga) { return soldi(prezzoPorzione(riga) * paganti(riga)); }
 
 // Una riga nuova per la bozza. babyPrezzo = quanto costa la baby rispetto al piatto intero (0,6 = il 40% in meno).
 export function rigaDaPiatto(piatto, opz) {
@@ -153,6 +162,8 @@ export function rigaDaPiatto(piatto, opz) {
     nota: pulisci(o.nota), uscita: PORTATE.indexOf(Number(o.uscita)) >= 0 ? Number(o.uscita) : 1,
     // «di fine pasto» (caffè, amari): ordinarlo dice che il tavolo è alla fine. Lo decide la scheda del piatto.
     fine: acceso(piatto.fine_pasto),
+    // «specialità» del menu: non entra negli sconti automatici.
+    speciale: acceso(piatto.speciale),
   };
 }
 // Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
@@ -190,7 +201,7 @@ export function datiComanda(conto, bozza, nuovoId) {
     id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, prezzo: soldi(a.prezzo) })),
-    nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true,
+    nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
   }));
   if (!righe.length) throw new Error("La comanda è vuota.");
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
@@ -220,7 +231,7 @@ export function conti(eventi) {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
         stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0,
-        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0 });
+        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null });
       return;
     }
     const c = per.get(e.conto_id);
@@ -235,11 +246,25 @@ export function conti(eventi) {
       (Array.isArray(d.righe) ? d.righe : []).forEach((r) => {
         if (!r || !r.id || c.righe.some((x) => x.id === r.id)) return;      // la stessa riga non entra due volte
         c.righe.push(Object.assign({ senza: [], aggiunte: [], nota: "", uscita: 1 }, r,
-          { tolte: 0, pagate: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "", evento_id: e.id }));
+          { tolte: 0, pagate: 0, offerte: 0, scontata: null, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "", evento_id: e.id }));
       });
     }
     else if (e.tipo === "preconto_stampato") { c.preconti = (c.preconti || 0) + 1; c.preconto_il = e.avvenuto_il; }
     else if (e.tipo === "conto_incassato") { c.stato = "incassato"; c.chiuso_il = e.avvenuto_il; c.incasso = d; c.incassato_da = e.persona_nome || ""; }
+    else if (e.tipo === "sconto_messo") {
+      // Uno sconto solo per tavolo, e quello di TheFork prevale: un altro sconto non lo scalza.
+      const nuovo = { motivo: d.motivo || "altro", etichetta: d.etichetta || "Sconto", percento: Math.min(100, Math.max(0, Number(d.percento) || 0)),
+        persone: Math.max(0, Math.round(Number(d.persone) || 0)), da: e.persona_nome || "", il: e.avvenuto_il };
+      if (c.sconto && c.sconto.motivo === "thefork" && nuovo.motivo !== "thefork") return;
+      c.sconto = nuovo.percento > 0 ? nuovo : null;
+    }
+    else if (e.tipo === "sconto_tolto") c.sconto = null;
+    else if (e.tipo === "riga_sconto") { const r = c.righe.find((x) => x.id === d.riga_id); if (r) r.scontata = d.scontata === true; }
+    else if (e.tipo === "riga_offerta") {
+      const r = c.righe.find((x) => x.id === d.riga_id);
+      if (r) { r.offerte = Math.min(Math.max(0, r.qta - r.tolte - r.pagate), r.offerte + Math.max(1, Math.round(Number(d.qta) || 1))); r.omaggio = d.motivo || ""; }
+    }
+    else if (e.tipo === "riga_non_offerta") { const r = c.righe.find((x) => x.id === d.riga_id); if (r) r.offerte = Math.max(0, r.offerte - Math.max(1, Math.round(Number(d.qta) || 1))); }
     else if (e.tipo === "conto_diviso") { const n = Math.round(Number(d.quote) || 0); c.divisione = n >= 2 ? { quote: n } : null; }
     else if (e.tipo === "conto_pagamento") {
       if (c.pagamenti.some((x) => x.id === e.id)) return;
@@ -273,27 +298,98 @@ export const MODI = { contanti: "Contanti", carta: "Carta", amici: "Amici (offer
 export const NON_FISCALI = ["amici"];
 // Quanto costa un coperto in questo ristorante (0 = non si fa pagare).
 export function prezzoCoperto(ristorante) { const n = Number(ristorante && ristorante.coperto_prezzo); return n > 0 ? soldi(n) : 0; }
+// ----- sconti e omaggi -----
+// Le impostazioni che servono a fare i conti: il prezzo del coperto e le categorie che si scontano.
+// Dove serve si può passare anche solo il prezzo del coperto (un numero): vuol dire «nessuna regola sugli sconti».
+const impostazioni = (x) => (x && typeof x === "object" ? x : { coperto: x, scontabili: null });
+const minuscolo = (t) => String(t || "").trim().toLocaleLowerCase("it");
+// Le categorie che il titolare ha segnato come scontabili (magazzino → Sala → Sconti). null = non le ha ancora scelte.
+export function scontabiliDi(ristorante) {
+  let v = ristorante && ristorante.sconto_categorie;
+  if (typeof v === "string") { try { v = JSON.parse(v || "[]"); } catch (e) { v = []; } }
+  return Array.isArray(v) && v.length ? new Set(v.map(minuscolo)) : null;
+}
+// Finché il titolare non le ha scelte: si scontano i piatti (dolci compresi), non ciò che dal nome è da bere o un'aggiunta.
+export function categoriaScontabile(categoria, scontabili) {
+  const k = minuscolo(categoria);
+  if (scontabili) return scontabili.has(k);
+  return !!k && !/alcol|bevand|bibit|liquor|caff|birr|vin[oi]|cocktail|aggiunt|conserv/.test(k);
+}
+export function impostazioniConto(ristorante) { return { coperto: prezzoCoperto(ristorante), scontabili: scontabiliDi(ristorante) }; }
+// Questo piatto entra nello sconto? Di regola: categoria scontabile, non baby, non specialità. Il cassiere può
+// decidere a mano il contrario, riga per riga (r.scontata vero/falso), e vale la sua scelta.
+export function rigaScontata(r, scontabili) {
+  if (r.scontata === true || r.scontata === false) return r.scontata;
+  return r.baby !== true && r.speciale !== true && categoriaScontabile(r.categoria, scontabili);
+}
+export const MOTIVI_SCONTO = { thefork: "TheFork", regalo: "Regalo / prenotazione", buono: "Buono agente", club: "Premio Club", altro: "Sconto" };
+export const MOTIVI_OMAGGIO = ["Offerto dalla casa", "Prosecco di benvenuto", "Premio del Club", "Buono"];
+// Lo sconto del conto, com'è adesso. Regola unica:
+//   - si applica al prezzo del PIATTO (le aggiunte restano sempre piene), solo sulle righe scontate e non offerte;
+//   - se vale per meno persone di quante sono a tavola (prenotati 4, coperti 6) si applica in proporzione (4/6);
+//   - coperto e bevande non c'entrano mai.
+// Restituisce anche di quanto scende il prezzo di UNA porzione di ogni riga (per chi paga «ognuno il suo»).
+export function scontoDelConto(conto, imp) {
+  const s = conto && conto.sconto, vuoto = { importo: 0, base: 0, quota: 1, perRiga: new Map() };
+  if (!s || !(s.percento > 0)) return vuoto;
+  const coperti = Math.max(0, Math.round(Number(conto.coperti) || 0));
+  const quota = s.persone > 0 && coperti > s.persone ? s.persone / coperti : 1;
+  const tasso = quota * s.percento / 100, scontabili = impostazioni(imp).scontabili;
+  let base = 0;
+  const perRiga = new Map();
+  (conto.righe || []).forEach((r) => {
+    const n = paganti(r);
+    if (!n || !rigaScontata(r, scontabili)) return;
+    base += (Number(r.prezzo) || 0) * n;
+    perRiga.set(r.id, (Number(r.prezzo) || 0) * tasso);
+  });
+  return { importo: soldi(base * tasso), base: soldi(base), quota: quota, perRiga: perRiga };
+}
 // Il conto in cifre. Il coperto non è una riga ordinata: è prezzo × coperti del tavolo COM'È ADESSO, quindi
 // segue da solo ogni cambio (una persona in più, una in meno, zero per chi beve soltanto).
-export function contoInCifre(conto, copertoPrezzo) {
-  const piatti = soldi((conto && conto.totale) || 0), prezzo = Number(copertoPrezzo) > 0 ? soldi(copertoPrezzo) : 0;
+// piatti = ciò che si paga a prezzo pieno (gli omaggi sono già fuori); totale = piatti − sconto + coperto.
+export function contoInCifre(conto, imp) {
+  const cop = impostazioni(imp).coperto;
+  const piatti = soldi((conto && conto.totale) || 0), prezzo = Number(cop) > 0 ? soldi(cop) : 0;
   const coperti = Math.max(0, Math.round(Number(conto && conto.coperti) || 0)), coperto = soldi(prezzo * coperti);
-  return { piatti: piatti, coperti: coperti, copertoPrezzo: prezzo, coperto: coperto, totale: soldi(piatti + coperto) };
+  const sc = scontoDelConto(conto, imp);
+  const omaggi = soldi(((conto && conto.righe) || []).reduce((t, r) => t + prezzoPorzione(r) * offerteDi(r), 0));
+  return { piatti: piatti, sconto: sc.importo, omaggi: omaggi, coperti: coperti, copertoPrezzo: prezzo, coperto: coperto,
+    totale: Math.max(0, soldi(piatti - sc.importo + coperto)) };
 }
+// Lo sconto in una riga: «TheFork 50% · per 4 su 6».
+export function scontoInParole(conto) {
+  const s = conto && conto.sconto;
+  if (!s) return "";
+  const coperti = Math.max(0, Math.round(Number(conto.coperti) || 0));
+  return s.etichetta + (s.persone > 0 && coperti > s.persone ? " · per " + s.persone + " su " + coperti : "");
+}
+// Lo sconto pronto da scrivere nel registro. Quello di TheFork prevale: se c'è, un altro non si mette.
+export function datiSconto(conto, motivo, percento, persone) {
+  const p = Math.round(Number(percento) * 100) / 100;
+  if (!MOTIVI_SCONTO[motivo]) throw new Error("Scegli il motivo dello sconto.");
+  if (!(p > 0) || p > 100) throw new Error("Lo sconto va da 1 a 100 per cento.");
+  if (conto && conto.sconto && conto.sconto.motivo === "thefork" && motivo !== "thefork") throw new Error("Su questo tavolo c'è lo sconto di TheFork, che prevale sugli altri. Per metterne un altro, prima togli quello.");
+  return { tavolo: conto.tavolo, motivo: motivo, etichetta: MOTIVI_SCONTO[motivo] + " " + String(p).replace(".", ",") + "%", percento: p, persone: Math.max(0, Math.round(Number(persone) || 0)) };
+}
+// Quante porzioni di una riga si possono ancora offrire (non quelle già pagate o già offerte).
+export function offribili(riga) { return Math.max(0, vive(riga) - (Number(riga.pagate) || 0) - offerteDi(riga)); }
 // Le righe del conto come si leggono su un preconto: i piatti uguali (stesso prezzo, stesse aggiunte) insieme,
 // senza quelli tolti. «Senza» e note non contano: sono cose di cucina, non di prezzo.
 export function righeDelConto(conto) {
   const per = new Map();
-  ((conto && conto.righe) || []).forEach((r) => {
-    const qta = (Number(r.qta) || 0) - (Number(r.tolte) || 0);
+  const metti = (r, qta, omaggio) => {
     if (qta <= 0) return;
-    const prezzo = prezzoPorzione(r);
-    const nome = r.nome + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("");
+    const prezzo = omaggio ? 0 : prezzoPorzione(r);
+    const nome = r.nome + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("") + (omaggio ? " (omaggio)" : "");
     const k = r.piatto_id + "|" + nome + "|" + prezzo;
-    if (!per.has(k)) per.set(k, { nome: nome, qta: 0, prezzo: prezzo, totale: 0 });
+    if (!per.has(k)) per.set(k, { nome: nome, qta: 0, prezzo: prezzo, totale: 0, omaggio: !!omaggio });
     const g = per.get(k);
     g.qta += qta; g.totale = soldi(g.totale + prezzo * qta);
-  });
+  };
+  // prima ciò che si paga, poi gli omaggi (a zero), così in fondo al foglio si vede cosa è stato offerto
+  ((conto && conto.righe) || []).forEach((r) => metti(r, paganti(r), false));
+  ((conto && conto.righe) || []).forEach((r) => metti(r, offerteDi(r), true));
   return Array.from(per.values());
 }
 // I dati dell'evento «conto incassato». Le cifre restano scritte com'erano in quel momento (anche il prezzo
@@ -302,8 +398,14 @@ export function datiIncasso(conto, copertoPrezzo, modo) {
   if (!MODI[modo]) throw new Error("Scegli come hanno pagato.");
   const c = contoInCifre(conto, copertoPrezzo);
   if (!(c.totale > 0)) throw new Error("Questo conto è a zero: non c'è niente da incassare. Se è stato aperto per sbaglio, annullalo.");
-  return { tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
-    pagamenti: [{ modo: modo, importo: c.totale }] };
+  return Object.assign({ tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
+    pagamenti: [{ modo: modo, importo: c.totale }] }, scontoEOmaggi(conto, c));
+}
+
+// Ciò che dello sconto e degli omaggi resta scritto alla chiusura del conto.
+function scontoEOmaggi(conto, c) {
+  return { sconto: conto.sconto ? { motivo: conto.sconto.motivo, etichetta: conto.sconto.etichetta, percento: conto.sconto.percento, persone: conto.sconto.persone, importo: c.sconto } : null,
+    omaggi: c.omaggi };
 }
 
 // ----- pagare a pezzi: alla romana, ognuno il suo, un importo a scelta -----
@@ -329,8 +431,12 @@ export function quoteRomana(conto, copertoPrezzo) {
   return out.slice(0, Math.max(n, out.length)).map((q, i) => Object.assign({ numero: i + 1 }, q));
 }
 // «Ognuno il suo»: ciò che resta da pagare, riga per riga (i piatti com'erano ordinati, non raggruppati).
-export function righeDaPagare(conto) {
-  return ((conto && conto.righe) || []).map((r) => ({ riga: r, prezzo: prezzoPorzione(r), pagate: r.pagate || 0, residuo: r.qta - r.tolte - (r.pagate || 0) }))
+// prezzo = quanto costa UNA porzione a chi la paga: già tolto lo sconto del tavolo, se la riga è scontata.
+// Gli omaggi non si pagano: non sono nel residuo.
+export function righeDaPagare(conto, imp) {
+  const sc = scontoDelConto(conto, imp);
+  return ((conto && conto.righe) || []).map((r) => ({ riga: r, prezzo: soldi(prezzoPorzione(r) - (sc.perRiga.get(r.id) || 0)), pagate: r.pagate || 0, offerte: offerteDi(r),
+    residuo: paganti(r) - (r.pagate || 0) }))
     .filter((x) => x.residuo > 0 || x.pagate > 0);
 }
 // «Ognuno il suo» si può usare solo finché tutti i pagamenti fatti sono stati «ognuno il suo»: dopo una quota
@@ -347,7 +453,7 @@ export function toccoRiga(scelte, massimo) { const n = (Number(scelte) || 0) + 1
 // Restituisce { dati, chiude }: chiude = con questo il conto è tutto pagato.
 export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
   if (!MODI[modo]) throw new Error("Scegli come pagano.");
-  const resta = restaDaPagare(conto, copertoPrezzo), prezzo = Number(copertoPrezzo) > 0 ? soldi(copertoPrezzo) : 0;
+  const resta = restaDaPagare(conto, copertoPrezzo), prezzo = contoInCifre(conto, copertoPrezzo).copertoPrezzo, sc = scontoDelConto(conto, copertoPrezzo);
   if (!(resta > 0)) throw new Error("Su questo conto non resta niente da pagare.");
   const t = cosa && cosa.tipo;
   let importo = 0, pulita = { tipo: t };
@@ -364,12 +470,12 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
     (Array.isArray(cosa.righe) ? cosa.righe : []).forEach((x) => {
       const r = (conto.righe || []).find((y) => y.id === x.riga_id), q = Math.round(Number(x.qta) || 0);
       if (!r || q < 1) return;
-      if (q > r.qta - r.tolte - (r.pagate || 0)) throw new Error("Di «" + r.nome + "» ne restano da pagare meno di " + q + ".");
+      if (q > paganti(r) - (r.pagate || 0)) throw new Error("Di «" + r.nome + "» ne restano da pagare meno di " + q + ".");
       righe.push({ riga_id: r.id, nome: r.nome, qta: q });
-      importo += prezzoPorzione(r) * q;
+      importo += soldi(prezzoPorzione(r) - (sc.perRiga.get(r.id) || 0)) * q;
     });
     const k = Math.max(0, Math.round(Number(cosa.coperti) || 0));
-    if (k > Math.max(0, contoInCifre(conto, prezzo).coperti - (conto.copertiPagati || 0))) throw new Error("Non ci sono così tanti coperti ancora da pagare.");
+    if (k > Math.max(0, contoInCifre(conto, copertoPrezzo).coperti - (conto.copertiPagati || 0))) throw new Error("Non ci sono così tanti coperti ancora da pagare.");
     importo = soldi(importo + k * prezzo);
     if (!(importo > 0)) throw new Error("Tocca i piatti che paga questa persona.");
     pulita = { tipo: "righe", righe: righe, coperti: k };
@@ -388,9 +494,9 @@ export function datiChiusura(conto, copertoPrezzo, ultimo) {
   const fatti = ((conto && conto.pagamenti) || []).map((p) => ({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }));
   const pagamenti = ultimo ? fatti.concat([{ modo: ultimo.modo, importo: ultimo.importo, cosa: ultimo.cosa }]) : fatti;
   if (!pagamenti.length) throw new Error("Non c'è nessun pagamento.");
-  return { tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
-    quote: conto.divisione ? conto.divisione.quote : null, pagamenti: pagamenti,
-    non_fiscale: soldi(pagamenti.filter((p) => NON_FISCALI.indexOf(p.modo) >= 0).reduce((s, p) => s + p.importo, 0)) };
+  return Object.assign({ tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
+    quote: conto.divisione ? conto.divisione.quote : null, pagamenti: pagamenti }, scontoEOmaggi(conto, c), {
+    non_fiscale: soldi(pagamenti.filter((p) => NON_FISCALI.indexOf(p.modo) >= 0).reduce((s, p) => s + p.importo, 0)) });
 }
 // Un pagamento in parole: «2 quote», «Margherita, 2 Birra, 1 coperto», «una parte».
 export function cosaInParole(cosa) {
@@ -461,6 +567,11 @@ export function descrivi(e) {
     return "Comanda " + (d.numero || "") + " del " + tav + ": " + righe.map((r) => r.qta + " " + r.nome + (variantiInParole(r) ? " (" + variantiInParole(r) + ")" : "")).join(", ");
   }
   if (e.tipo === "preconto_stampato") return "Preconto del " + tav + (d.totale ? ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " €" : "");
+  if (e.tipo === "sconto_messo") return "Sconto sul " + tav + ": " + (d.etichetta || "?") + (Number(d.persone) > 0 ? " per " + d.persone + " persone" : "");
+  if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");
+  if (e.tipo === "riga_sconto") return (d.scontata ? "Scontato a mano" : "Tolto dallo sconto a mano") + " sul " + tav + ": " + (d.nome || "?");
+  if (e.tipo === "riga_offerta") return "Omaggio sul " + tav + ": " + (Number(d.qta) || 1) + " " + (d.nome || "?") + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");
+  if (e.tipo === "riga_non_offerta") return "Tolto l'omaggio sul " + tav + ": " + (Number(d.qta) || 1) + " " + (d.nome || "?");
   if (e.tipo === "conto_diviso") return (Number(d.quote) >= 2 ? "Conto del " + tav + " diviso alla romana in " + d.quote : "Tolta la divisione alla romana del " + tav);
   if (e.tipo === "conto_pagamento") return "Pagata una parte del " + tav + ": " + soldi(d.importo).toFixed(2).replace(".", ",") + " € (" + (MODI[d.modo] || d.modo).toLowerCase() + ") — " + cosaInParole(d.cosa);
   if (e.tipo === "conto_incassato") return "Incassato il " + tav + ": " + soldi(d.totale).toFixed(2).replace(".", ",") + " € ("

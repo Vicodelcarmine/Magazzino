@@ -1,7 +1,8 @@
 // Sala e Personale: ciò che il titolare prepara perché la cassa nuova possa lavorare.
 // I tavoli del locale, e chi usa la cassa col proprio codice e i propri permessi.
 import { h, vuoto, modulo, campo, spunta, suggerimenti } from "../dom.js";
-import { PERMESSI, PERMESSI_DI_SERIE, permessiDi } from "../pos/regole.js";
+import { PERMESSI, PERMESSI_DI_SERIE, permessiDi, scontabiliDi, categoriaScontabile } from "../pos/regole.js";
+import { categorie } from "../codici.js";
 import { euro } from "../numeri.js";
 
 const vero = (x) => x === true || x === 1;
@@ -15,6 +16,10 @@ export async function sala(ctx, ridisegna) {
     || String(a.nome).localeCompare(String(b.nome), "it", { numeric: true }));
   const messaggio = fattoOra; fattoOra = "";
   const zone = Array.from(new Set(tavoli.map((t) => t.zona || "Sala")));
+  // Le categorie di vendita, per scegliere su quali valgono gli sconti del tavolo.
+  const tutteLeCategorie = categorie((await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato" && !vero(p.aggiunta)));
+  const scelte = scontabiliDi(ctx.ristorante);
+  const scontate = tutteLeCategorie.filter((c) => categoriaScontabile(c, scelte));
   const elencoZone = suggerimenti("zone-sala", zone.length ? zone : ["Sala"]);
 
   const scheda = (t) => h("details", { class: "tendina" + (acceso(t.attivo) ? "" : " spento") },
@@ -37,6 +42,16 @@ export async function sala(ctx, ridisegna) {
         value: Number(ctx.ristorante.coperto_prezzo) > 0 ? String(ctx.ristorante.coperto_prezzo).replace(".", ",") : "" }),
         "La cassa lo mette da sola sul conto: prezzo × coperti del tavolo. Vuoto o zero = niente coperto.")],
         "Salva", async (d) => { const r = await ctx.dati.salvaCoperto(d.prezzo); ctx.ristorante.coperto_prezzo = r.coperto_prezzo; fattoOra = "Coperto salvato."; ridisegna(); })),
+    h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, "Sconti"), h("span", { class: "nota" }, scontate.length ? "valgono su: " + scontate.join(", ") : "nessuna categoria scontata"),
+        scelte ? null : h("span", { class: "bollo da_completare" }, "da confermare")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Su quali categorie valgono gli sconti del tavolo (TheFork, regali, buoni). Di norma i piatti, dolci compresi, e non le bevande. Coperto, aggiunte, pizze baby e specialità restano sempre fuori. In cassa ogni piatto si può poi scontare o no a mano."),
+      modulo(tutteLeCategorie.map((c) => spunta("sc:" + c, c, scontate.indexOf(c) >= 0)), "Salva",
+        async (d) => {
+          const lista = Object.keys(d).filter((k) => k.startsWith("sc:") && d[k]).map((k) => k.slice(3));
+          const r = await ctx.dati.salvaCategorieSconto(lista);
+          ctx.ristorante.sconto_categorie = r.sconto_categorie; fattoOra = "Categorie degli sconti salvate."; ridisegna();
+        })),
     h("details", Object.assign({ class: "tasto-scheda" }, tavoli.length ? {} : { open: "" }),
       h("summary", {}, "＋ Aggiungi tavoli"),
       modulo([

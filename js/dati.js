@@ -533,6 +533,13 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       if (!r.length) throw new ErroreDato("Il prezzo non è stato salvato: forse non hai il permesso.");
       return r[0];
     },
+    // Le categorie su cui valgono gli sconti del tavolo (vedi 0031_sconti.sql).
+    async salvaCategorieSconto(categorie) {
+      const lista = Array.from(new Set((categorie || []).map((c) => String(c || "").trim()).filter(Boolean)));
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { sconto_categorie: JSON.stringify(lista) });
+      if (!r.length) throw new ErroreDato("Le categorie non sono state salvate: forse non hai il permesso.");
+      return r[0];
+    },
     async collegamentiCassa() { return (await tutta("collegamenti_piatto")).filter((c) => c.sistema === "cassa"); },
     // Scrive nel registro le vendite che mancano di un gruppo di chiusure, in una volta sola: il registro si legge
     // una volta, le vendite partono insieme. Le voci senza piatto restano in attesa.

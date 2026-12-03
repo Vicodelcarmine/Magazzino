@@ -115,6 +115,7 @@ export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, sta
   out.push({ t: perStampante(cifre.coperti + " coperti - " + (chi.nome || "") + " - " + ora(quando)), c: true });
   out.push({ linea: true });
   righe.forEach((r) => out.push({ t: dueColonne(r.qta + " x " + r.nome, cifra(r.totale)) }));
+  if (cifre.sconto > 0) out.push({ t: dueColonne("Sconto " + (cifre.scontoTesto || ""), "-" + cifra(cifre.sconto)), n: true });
   if (cifre.coperto > 0) out.push({ t: dueColonne(cifre.coperti + " x Coperto", cifra(cifre.coperto)) });
   out.push({ linea: true });
   out.push({ t: "TOTALE EUR " + cifra(cifre.totale), g: true, n: true });
