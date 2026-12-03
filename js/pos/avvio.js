@@ -892,11 +892,66 @@ async function foglioCassa() {
     vede ? vociGiornata(r, k) : h("p", { class: "nota" }, "Incassi e contanti li vede chi ha il permesso di aprire e chiudere la cassa."),
     g.movimenti.length && vede ? h("ul", { class: "lista" }, g.movimenti.map((m) => h("li", { class: "riga" }, h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, ora(m.il) + " · " + m.da)))) : null,
     aperti.length ? h("p", { class: "nota" }, "Tavoli ancora aperti: " + aperti.join(", ") + ". La giornata si chiude quando sono tutti incassati o annullati.") : null,
+    r.incassiAnnullati.quanti && vede ? h("p", { class: "nota avviso" }, "Incassi annullati oggi: " + r.incassiAnnullati.quanti + " (" + euro(r.incassiAnnullati.valore) + ").") : null,
     h("div", { class: "azioni colonna" },
+      vede ? h("button", { type: "button", onclick: foglioChiHaFatto }, "👥 Chi ha fatto cosa") : null,
+      vede && r.conti ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
       g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
       h("button", { type: "button", onclick: movimentoCassetto }, "↕︎ Soldi tolti o messi nel cassetto"),
       h("button", { type: "button", class: g.inizio && !aperti.length ? "primario" : "", disabled: !g.inizio, onclick: chiudiGiornata }, "🔒 Chiudi la giornata")));
 }
+// Gli incassi di oggi, per annullarne uno fatto per sbaglio. Lo può fare solo il titolare (o chi ci mette il suo codice):
+// il tavolo torna aperto com'era, e nel registro resta chi l'ha annullato, quando e perché.
+async function foglioIncassati() {
+  const eventi = await ctx.dati.eventiCassa(), g = giornata.inCorso(eventi);
+  const lista = giornata.incassati(eventi, g.da, Date.now());
+  foglio("Incassi di oggi",
+    h("p", { class: "nota" }, "Tocca l'incasso sbagliato: il tavolo si riapre com'era e lo si incassa di nuovo, giusto. Si può fare solo finché la giornata non è chiusa."),
+    lista.length ? h("div", { class: "scelte" }, lista.map((c) => h("button", { type: "button", class: "riga-scelta", onclick: () => annullaIncasso(c) },
+      h("span", { class: "nome-riga" }, h("strong", {}, "Tavolo " + c.tavolo + " · alle " + ora(c.chiuso_il)),
+        h("span", { class: "nota" }, ((c.incasso.pagamenti || []).map((p) => (regole.MODI[p.modo] || p.modo) + " " + euro(p.importo)).join(" + ")) + " · " + (c.incassato_da || "?"))),
+      h("span", { class: "numero" }, euro(c.incasso.totale))))) : vuoto("Oggi nessun incasso."));
+}
+function annullaIncasso(c) {
+  conPermesso("annulla_incassato", "Annullare l'incasso del tavolo " + c.tavolo + " (" + euro(c.incasso.totale) + ")", (autorizza) => {
+    const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo", maxlength: "120" });
+    const errore = h("p", { class: "errore", role: "alert" });
+    const fai = (motivo) => { let dati; try { dati = giornata.datiAnnulloIncasso(c, motivo); } catch (e) { errore.textContent = e.message; return; }
+      contoAperto = c.id; vista = "conto";
+      scrivi(regole.evento("incasso_annullato", c.id, dati, chi, autorizza)); };
+    foglio("Annulla l'incasso del tavolo " + c.tavolo,
+      h("p", { class: "nota" }, "Il tavolo torna aperto con tutti i suoi piatti e va incassato di nuovo. Resta nel registro col tuo nome e il motivo."),
+      h("div", { class: "azioni colonna" }, giornata.MOTIVI_ANNULLO_INCASSO.map((m) => h("button", { type: "button", class: "pericolo", onclick: () => fai(m) }, m))),
+      h("div", { class: "dose" }, altro, h("button", { type: "button", class: "pericolo", onclick: () => fai(altro.value) }, "Annulla l'incasso")), errore);
+  });
+}
+// Chi ha fatto cosa oggi: per ogni persona gli incassi e le cose da tenere d'occhio.
+function schedaPersona(p) {
+  const voce = (nome, valore) => h("li", { class: "voce" }, h("span", {}, nome), h("strong", {}, valore));
+  return h("details", { class: "tendina" },
+    h("summary", {}, h("strong", {}, p.nome), h("span", { class: "nota" }, p.incassi.quanti + (p.incassi.quanti === 1 ? " incasso · " : " incassi · ") + euro(p.incassi.valore)),
+      p.fatti.length ? h("span", { class: "bollo rifiutato" }, p.fatti.length + (p.fatti.length === 1 ? " cosa da guardare" : " cose da guardare")) : h("span", { class: "bollo attivo" }, "niente da segnalare")),
+    h("ul", { class: "voci" },
+      p.tolte.quante ? voce("Righe tolte dopo l'invio: " + p.tolte.quante, euro(p.tolte.valore)) : null,
+      p.annullati.quanti ? voce("Conti annullati: " + p.annullati.quanti, euro(p.annullati.valore)) : null,
+      p.incassiAnnullati.quanti ? voce("Incassi annullati: " + p.incassiAnnullati.quanti, euro(p.incassiAnnullati.valore)) : null,
+      p.omaggi.quanti ? voce("Omaggi: " + p.omaggi.quanti, euro(p.omaggi.valore)) : null,
+      p.scontiAMano ? voce("Sconti a mano", String(p.scontiAMano)) : null,
+      p.piattiAMano ? voce("Piatti scontati o no a mano", String(p.piattiAMano)) : null,
+      p.copertiTolti ? voce("Coperti tolti", String(p.copertiTolti)) : null,
+      p.prenotazioniTolte ? voce("Prenotazioni tolte dal tavolo", String(p.prenotazioniTolte)) : null,
+      p.prelievi.quanti ? voce("Soldi tolti dal cassetto: " + p.prelievi.quanti, euro(p.prelievi.valore)) : null,
+      p.autorizzazioni ? voce("Ha autorizzato altri col suo codice", p.autorizzazioni + (p.autorizzazioni === 1 ? " volta" : " volte")) : null),
+    p.fatti.length ? h("ul", { class: "lista" }, p.fatti.map((x) => h("li", { class: "riga" }, h("span", {}, x.testo), h("span", { class: "nota" }, ora(x.il) + (x.autorizzato ? " · autorizzato da " + x.autorizzato : ""))))) : null);
+}
+async function foglioChiHaFatto() {
+  const [eventi, persone] = await Promise.all([ctx.dati.eventiCassa(), ctx.dati.personale()]);
+  const g = giornata.inCorso(eventi), lista = giornata.perPersona(eventi, g.da, Date.now(), new Map(persone.map((p) => [p.id, p.nome])));
+  foglio("Chi ha fatto cosa, oggi",
+    h("p", { class: "nota" }, "Per ogni persona: quanto ha incassato e le cose da tenere d'occhio. Tocca un nome per vedere il dettaglio."),
+    lista.length ? lista.map(schedaPersona) : vuoto("Dall'ultima chiusura non è successo niente."));
+}
+
 function apriCassa() {
   conPermesso("chiusura", "Aprire la cassa", (autorizza) => {
     const fondo = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti nel cassetto" });

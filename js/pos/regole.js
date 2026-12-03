@@ -130,6 +130,7 @@ export const EVENTI = {
   cassa_aperta: "Cassa aperta",
   cassa_movimento: "Soldi tolti o messi nel cassetto",
   cassa_chiusa: "Chiusura di giornata",
+  incasso_annullato: "Incasso annullato: tavolo riaperto",
 };
 
 // ----- le righe della comanda -----
@@ -243,6 +244,12 @@ export function conti(eventi) {
     const c = per.get(e.conto_id);
     if (!c) return;
     c.eventi += 1;
+    // Un incasso sbagliato si può annullare (solo il titolare): il conto torna aperto com'era, con le sue righe e
+    // con i pagamenti parziali fatti prima; sparisce solo l'ultimo pagamento, quello che lo aveva chiuso.
+    if (e.tipo === "incasso_annullato") {
+      if (c.stato === "incassato") { c.stato = "aperto"; c.riaperto = { il: e.avvenuto_il, da: e.persona_nome || "", motivo: d.motivo || "", era: c.incasso }; c.incasso = null; c.chiuso_il = null; c.incassato_da = ""; }
+      return;
+    }
     if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
     else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; }
@@ -643,6 +650,7 @@ export function descrivi(e) {
   if (e.tipo === "cassa_movimento") return (d.verso === "versamento" ? "Messi nel cassetto " : "Tolti dal cassetto ") + euroTesto(d.importo) + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "cassa_chiusa") return "Chiusura di giornata" + (d.automatica ? " AUTOMATICA (contanti non verificati)" : "") + ": incasso " + euroTesto(d.totale)
     + (d.automatica ? "" : ", contanti contati " + euroTesto(d.contati) + (Math.abs(Number(d.differenza) || 0) >= 0.01 ? " (differenza " + (d.differenza > 0 ? "+" : "−") + euroTesto(Math.abs(d.differenza)) + ")" : " (tornano)"));
+  if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");

@@ -21,9 +21,32 @@ function cifre(r, k) {
 const movimenti = (lista) => (lista && lista.length ? h("ul", { class: "lista" }, lista.map((m) => h("li", { class: "riga" },
   h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, quando(m.il) + " · " + (m.da || "?"))))) : null);
 
+// Chi ha fatto cosa in una giornata: una riga per persona, col dettaglio delle cose da guardare.
+function persone(lista) {
+  if (!lista.length) return null;
+  const v = (nome, valore) => h("li", { class: "voce" }, h("span", {}, nome), h("strong", {}, valore));
+  return [h("h4", { style: "margin: .8rem 0 .3rem" }, "Chi ha fatto cosa"), lista.map((p) => h("details", { class: "tendina" },
+    h("summary", {}, h("strong", {}, p.nome), h("span", { class: "nota" }, p.incassi.quanti + (p.incassi.quanti === 1 ? " incasso · " : " incassi · ") + euro(p.incassi.valore)),
+      p.fatti.length ? h("span", { class: "bollo rifiutato" }, p.fatti.length + (p.fatti.length === 1 ? " cosa da guardare" : " cose da guardare")) : h("span", { class: "bollo attivo" }, "niente da segnalare")),
+    h("ul", { class: "voci" },
+      p.tolte.quante ? v("Righe tolte dopo l'invio: " + p.tolte.quante, euro(p.tolte.valore)) : null,
+      p.annullati.quanti ? v("Conti annullati: " + p.annullati.quanti, euro(p.annullati.valore)) : null,
+      p.incassiAnnullati.quanti ? v("Incassi annullati: " + p.incassiAnnullati.quanti, euro(p.incassiAnnullati.valore)) : null,
+      p.omaggi.quanti ? v("Omaggi: " + p.omaggi.quanti, euro(p.omaggi.valore)) : null,
+      p.scontiAMano ? v("Sconti a mano", String(p.scontiAMano)) : null,
+      p.piattiAMano ? v("Piatti scontati o no a mano", String(p.piattiAMano)) : null,
+      p.copertiTolti ? v("Coperti tolti", String(p.copertiTolti)) : null,
+      p.prenotazioniTolte ? v("Prenotazioni tolte dal tavolo", String(p.prenotazioniTolte)) : null,
+      p.prelievi.quanti ? v("Soldi tolti dal cassetto: " + p.prelievi.quanti, euro(p.prelievi.valore)) : null,
+      p.autorizzazioni ? v("Ha autorizzato altri col suo codice", p.autorizzazioni + (p.autorizzazioni === 1 ? " volta" : " volte")) : null),
+    p.fatti.length ? h("ul", { class: "lista" }, p.fatti.map((x) => h("li", { class: "riga" }, h("span", {}, x.testo), h("span", { class: "nota" }, quando(x.il) + (x.autorizzato ? " · autorizzato da " + x.autorizzato : ""))))) : null))];
+}
+
 export async function pagina(ctx) {
   if (!ctx.titolare) return vuoto("Le giornate di cassa le vede solo il titolare.");
   const eventi = await ctx.dati.eventiCassa();
+  const nomi = new Map((await ctx.dati.personale()).map((p) => [p.id, p.nome]));
+  const periodi = new Map(giornata.periodi(eventi).map((p) => [p.id, p]));
   const g = giornata.inCorso(eventi), r = giornata.riepilogo(eventi, g.da, Date.now()), k = giornata.cassetto(g, r), aperti = giornata.tavoliAperti(eventi);
   const chiuse = giornata.chiuse(eventi);
   const scheda = (c) => {
@@ -34,7 +57,9 @@ export async function pagina(ctx) {
           : h("span", { class: "bollo " + (torna ? "attivo" : "rifiutato") }, torna ? "contanti: tornano" : "contanti: " + (c.differenza > 0 ? "+" : "−") + euro(Math.abs(c.differenza)))),
       h("p", { class: "nota", style: "padding: 0 .8rem" }, (c.aperta_il ? "Aperta " + quando(c.aperta_il) + " da " + (c.aperta_da || "?") : "Mai aperta") + " · chiusa da " + (c.automatica ? "la cassa, da sola" : (c.da || "?"))
         + (c.automatica ? "" : " · contati " + euro(c.contati))),
-      h("div", { style: "padding: 0 .8rem .8rem" }, cifre(c, c.cassetto || { fondo: 0, contanti: 0, versamenti: 0, prelievi: 0, attesi: 0 }), movimenti(c.movimenti)));
+      h("div", { style: "padding: 0 .8rem .8rem" }, cifre(c, c.cassetto || { fondo: 0, contanti: 0, versamenti: 0, prelievi: 0, attesi: 0 }), movimenti(c.movimenti),
+        c.incassiAnnullati && c.incassiAnnullati.quanti ? h("p", { class: "nota avviso" }, "Incassi annullati: " + c.incassiAnnullati.quanti + " (" + euro(c.incassiAnnullati.valore) + ").") : null,
+        periodi.has(c.id) ? persone(giornata.perPersona(eventi, periodi.get(c.id).da, periodi.get(c.id).a, nomi)) : null));
   };
   return h("section", {},
     h("div", { class: "testata" }, h("h2", {}, "Giornate di cassa")),
@@ -43,7 +68,7 @@ export async function pagina(ctx) {
     g.inizio ? h("div", { class: "scheda" },
       h("p", {}, h("strong", {}, g.apertura ? "Aperta " + quando(g.apertura.il) + " da " + (g.apertura.da || "?") : "Non aperta: la cassa sta lavorando senza apertura"),
         aperti.length ? h("span", { class: "nota" }, " · tavoli aperti: " + aperti.join(", ")) : null),
-      cifre(r, k), movimenti(g.movimenti)) : vuoto("Dall'ultima chiusura non è successo niente."),
+      cifre(r, k), movimenti(g.movimenti), persone(giornata.perPersona(eventi, g.da, Date.now(), nomi))) : vuoto("Dall'ultima chiusura non è successo niente."),
     h("h3", {}, "Chiuse"),
     chiuse.length ? chiuse.slice(0, 60).map(scheda) : vuoto("Ancora nessuna chiusura."));
 }

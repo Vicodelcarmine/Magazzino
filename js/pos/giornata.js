@@ -42,7 +42,7 @@ export function inCorso(eventi) {
 export function riepilogo(eventi, da, a) {
   const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
   const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0,
-    annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 } };
+    annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 } };
   regole.conti(eventi).forEach((c) => {
     if (c.stato !== "incassato" || !dentro(c.chiuso_il)) return;
     const i = c.incasso || {};
@@ -61,9 +61,67 @@ export function riepilogo(eventi, da, a) {
     if (!dentro(e.avvenuto_il)) return;
     const d = datiDi(e);
     if (e.tipo === "conto_annullato") { out.annullati.quanti += 1; out.annullati.valore = soldi(out.annullati.valore + (d.valeva || 0)); }
+    if (e.tipo === "incasso_annullato") { out.incassiAnnullati.quanti += 1; out.incassiAnnullati.valore = soldi(out.incassiAnnullati.valore + (d.totale || 0)); }
     if (e.tipo === "riga_tolta") { out.tolte.quante += Math.max(1, Math.round(Number(d.qta) || 1)); out.tolte.valore = soldi(out.tolte.valore + (d.valeva || 0)); }
   });
   return out;
+}
+
+// I conti incassati in un periodo, dal più recente: per poterne annullare uno incassato per sbaglio.
+export function incassati(eventi, da, a) {
+  return Array.from(regole.conti(eventi).values()).filter((c) => c.stato === "incassato" && tempo(c.chiuso_il) > da && tempo(c.chiuso_il) <= a)
+    .sort((x, y) => tempo(y.chiuso_il) - tempo(x.chiuso_il));
+}
+export const MOTIVI_ANNULLO_INCASSO = ["Sbagliato come hanno pagato", "Sbagliato l'importo", "Incassato il tavolo sbagliato"];
+export function datiAnnulloIncasso(conto, motivo) {
+  if (!conto || conto.stato !== "incassato") throw new Error("Questo conto non è incassato.");
+  if (!String(motivo || "").trim()) throw new Error("Scegli o scrivi il motivo.");
+  return { tavolo: conto.tavolo, totale: soldi((conto.incasso && conto.incasso.totale) || 0), pagamenti: (conto.incasso && conto.incasso.pagamenti) || [], motivo: String(motivo).trim().slice(0, 120) };
+}
+
+// Chi ha fatto cosa, in un periodo: per ogni persona gli incassi e le cose «delicate» — righe tolte dopo l'invio,
+// conti annullati, incassi annullati, sconti a mano, piatti scontati o no a mano, omaggi, coperti tolti,
+// prenotazioni tolte, soldi tolti dal cassetto. E quante volte ha messo il suo codice per autorizzare un altro.
+// nomi = Map id persona → nome (per chi ha solo autorizzato). Restituisce l'elenco, prima chi ha più cose delicate.
+export function perPersona(eventi, da, a, nomi) {
+  const per = new Map();
+  const di = (nome) => { const k = nome || "?"; if (!per.has(k)) per.set(k, { nome: k, incassi: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, annullati: { quanti: 0, valore: 0 },
+    incassiAnnullati: { quanti: 0, valore: 0 }, scontiAMano: 0, piattiAMano: 0, omaggi: { quanti: 0, valore: 0 }, copertiTolti: 0, prenotazioniTolte: 0,
+    prelievi: { quanti: 0, valore: 0 }, autorizzazioni: 0, fatti: [] }); return per.get(k); };
+  const ultimoIncasso = new Map();   // conto → chi l'ha incassato e per quanto
+  regole.inOrdine((eventi || []).slice()).forEach((e) => {
+    const t = tempo(e.avvenuto_il);
+    if (!(t > da && t <= a)) return;
+    const d = datiDi(e), p = di(e.persona_nome);
+    let delicato = true;
+    if (e.tipo === "conto_incassato") { p.incassi.quanti += 1; p.incassi.valore = soldi(p.incassi.valore + (d.totale || 0)); ultimoIncasso.set(e.conto_id, { chi: p, valore: soldi(d.totale || 0) }); delicato = false; }
+    else if (e.tipo === "conto_pagamento") delicato = false;   // il conto si conta a chi lo chiude
+    else if (e.tipo === "riga_tolta") { p.tolte.quante += Math.max(1, Math.round(Number(d.qta) || 1)); p.tolte.valore = soldi(p.tolte.valore + (d.valeva || 0)); }
+    else if (e.tipo === "conto_annullato") { p.annullati.quanti += 1; p.annullati.valore = soldi(p.annullati.valore + (d.valeva || 0)); }
+    else if (e.tipo === "incasso_annullato") {
+      // Conta solo se ha annullato davvero un incasso (una riga ripetuta non fa niente), e quell'incasso non resta
+      // contato a chi l'aveva fatto.
+      const u = ultimoIncasso.get(e.conto_id);
+      if (!u) return;
+      p.incassiAnnullati.quanti += 1; p.incassiAnnullati.valore = soldi(p.incassiAnnullati.valore + u.valore);
+      u.chi.incassi.quanti -= 1; u.chi.incassi.valore = soldi(u.chi.incassi.valore - u.valore); ultimoIncasso.delete(e.conto_id);
+    }
+    else if (e.tipo === "sconto_messo" && d.motivo === "altro") p.scontiAMano += 1;
+    else if (e.tipo === "riga_sconto") p.piattiAMano += 1;
+    else if (e.tipo === "riga_offerta") { p.omaggi.quanti += Math.max(1, Math.round(Number(d.qta) || 1)); p.omaggi.valore = soldi(p.omaggi.valore + (d.valeva || 0)); }
+    else if (e.tipo === "conto_coperti" && Number(d.prima) > Number(d.coperti)) p.copertiTolti += Number(d.prima) - Number(d.coperti);
+    else if (e.tipo === "prenotazione_tolta") p.prenotazioniTolte += 1;
+    else if (e.tipo === "cassa_movimento" && d.verso !== "versamento") { p.prelievi.quanti += 1; p.prelievi.valore = soldi(p.prelievi.valore + (d.importo || 0)); }
+    else delicato = false;
+    if (delicato) p.fatti.push({ il: e.avvenuto_il, testo: regole.descrivi(e), autorizzato: e.autorizza_id ? ((nomi && nomi.get(e.autorizza_id)) || "?") : "" });
+    if (e.autorizza_id) di((nomi && nomi.get(e.autorizza_id)) || "?").autorizzazioni += 1;
+  });
+  return Array.from(per.values()).filter((p) => p.nome !== "automatica").sort((x, y) => y.fatti.length - x.fatti.length || x.nome.localeCompare(y.nome, "it"));
+}
+// I periodi delle giornate chiuse: ogni chiusura va dalla chiusura precedente a se stessa.
+export function periodi(eventi) {
+  const lista = regole.inOrdine((eventi || []).filter((e) => e.tipo === "cassa_chiusa"));
+  return lista.map((e, i) => ({ id: e.id, da: i ? tempo(lista[i - 1].avvenuto_il) : 0, a: tempo(e.avvenuto_il) }));
 }
 
 // Quanti contanti dovrebbero esserci nel cassetto: fondo + incassi in contanti + versamenti − prelievi.
