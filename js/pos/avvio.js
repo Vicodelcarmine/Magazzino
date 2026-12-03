@@ -12,6 +12,7 @@ import { schermataAccesso, schermataScegliRistorante } from "../schermate/access
 import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
 import { vistaConto } from "./comanda.js";
+import * as stampa from "./stampa.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -50,7 +51,10 @@ let giro = 0;
 setInterval(() => {
   if (!ctx) return;
   if (chi && Date.now() - ultimoTocco > FERMO) return blocca();
-  if (chi && vista === "sala" && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
+  // La sala si ridisegna da sola; il conto solo finché ha fogli in stampa (per vedere «stampata» o «NON stampata»).
+  // Mai due ridisegni automatici accavallati: se uno è ancora in corso (rete lenta) il successivo lo scarterebbe,
+  // e lo schermo non si aggiornerebbe mai.
+  if (chi && !disegnando && (vista === "sala" || (vista === "conto" && inStampa)) && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
 }, 5000);
 let ultimoRinfresco = 0;
 
@@ -163,10 +167,13 @@ function conPermesso(permesso, cosa, azione) {
 }
 
 // Scrive una riga nel registro e ridisegna. Restituisce vero se è stata salvata (anche in coda, senza rete).
-async function scrivi(ev) {
+// poi(): qualcosa da fare subito dopo, se la riga è stata salvata (per esempio mandare la comanda in stampa);
+// se fallisce la riga resta salvata e l'errore si mostra.
+async function scrivi(ev, poi) {
   let ok = true;
   try { await ctx.dati.registraEvento(ev, dispositivo()); avviso = ""; }
   catch (e) { avviso = e.message || "Non salvato."; ok = false; }
+  if (ok && poi) { try { await poi(); } catch (e) { avviso = e.message || "La comanda è salvata, ma non è andata in stampa."; } }
   chiudiFoglio();
   await disegna();
   return ok;
@@ -243,6 +250,7 @@ function testata() {
     st.fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete") : null,
     st.inAttesa ? h("span", { class: "bollo da_completare" }, st.inAttesa + " da spedire") : null,
     st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
+    nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null,
     h("span", { class: "chi" }, "👤 " + chi.nome),
     regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
     h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
@@ -290,10 +298,24 @@ async function vistaRegistro() {
   ];
 }
 
+let disegnando = 0;    // ridisegni in corso
+let inStampa = 0;      // fogli ancora in coda
+let nonStampate = 0;   // fogli di comande di conti ancora aperti che non sono usciti: si vede in testata, su ogni schermata
+async function contaNonStampate(eventi) {
+  try {
+    const aperti = new Set(Array.from(regole.conti(eventi).values()).filter((c) => c.stato === "aperto").map((c) => c.id));
+    const ultimi = stampa.statoStampe((await ctx.dati.stampe(inStampa > 0)).filter((f) => aperti.has(f.conto_id)));
+    nonStampate = ultimi.filter((f) => f.stato === "errore").length;
+    inStampa = ultimi.filter((f) => f.stato === "da_stampare").length;
+  } catch (e) { nonStampate = 0; inStampa = 0; }
+}
+
 async function disegna() {
   if (!ctx || !chi) return;
   const mio = ++giro;
+  disegnando += 1;
   try {
+    await contaNonStampate(await ctx.dati.eventiCassa());
     if (vista === "registro" && !regole.puo(chi, "registro")) vista = "sala";
     let corpo;
     if (vista === "conto") {
@@ -302,13 +324,13 @@ async function disegna() {
       const c = regole.conti(eventi).get(contoAperto);
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
-        azioniTavolo: () => foglioConto(null, c, s), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi });
+        azioniTavolo: () => foglioConto(null, c, s), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;
     ultimoRinfresco = Date.now();
     mostra(h("div", { class: "pos-pagina" }, testata(), avviso ? h("p", { class: "errore", role: "alert" }, avviso) : null, h("main", {}, corpo)));
-  } catch (e) { guasto(e); }
+  } catch (e) { guasto(e); } finally { disegnando -= 1; }
 }
 
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch (e) { /* si lavora lo stesso */ } }

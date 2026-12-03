@@ -21,6 +21,7 @@ const CASSA_NUOVA = [
   ["pos", "🧾", "Apri la cassa", "tavoli e comande"],
   ["sala", "🪑", "Sala", "i tavoli del locale"],
   ["personale", "👥", "Personale", "codici e permessi"],
+  ["stampanti", "🖨", "Stampanti", "cosa esce dove"],
 ];
 const ANAGRAFICA = [
   ["piatti", "🍽️", "Menu", "i piatti che vendi"],

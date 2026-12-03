@@ -12,6 +12,7 @@ import * as cassa from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import * as preventivi from "./preventivi.js";
 import * as pos from "./pos/regole.js";
+import * as stampa from "./pos/stampa.js";
 
 export class ErroreDato extends Error {}
 
@@ -690,8 +691,29 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio) {
     async eventiCassa() { return tutta("cassa_eventi"); },
     // Una riga nuova nel registro della cassa (vedi pos.evento). Non si modifica e non si cancella.
     async registraEvento(ev, dispositivo) {
-      const riga = Object.assign({ id: nuovoId(), autore_id: archivio.utente().id, dispositivo: dispositivo || "" }, qui, ev);
+      const riga = Object.assign({ id: nuovoId(), autore_id: archivio.utente().id, dispositivo: dispositivo || "" }, qui, ev); // ev.id, se c'è, vale
       return (await archivio.inserisci("cassa_eventi", riga))[0];
+    },
+
+    // ----- stampanti e coda di stampa (vedi pos/stampa.js e 0025_stampa.sql) -----
+    async stampanti() { return (await tutta("stampanti")).slice().sort(perNome); },
+    async salvaStampante(input) {
+      const dati = controlla(stampa.stampante(input, await tutta("stampanti")));
+      if (input.id) return modifica("stampanti", input.id, dati);
+      return (await archivio.inserisci("stampanti", Object.assign({ id: nuovoId() }, qui, dati)))[0];
+    },
+    // fresche: richiede subito le novità della coda (lo stato lo cambia la centralina, da fuori: senza, lo si saprebbe solo al giro del minuto).
+    async stampe(fresche) { if (fresche) daRivedere.add("stampe_coda"); return tutta("stampe_coda"); },
+    // Mette dei fogli in coda: li stamperà la centralina. fogli = righe già pronte (stampa.inCoda).
+    async accodaStampe(fogli) {
+      if (!fogli.length) return [];
+      return archivio.inserisci("stampe_coda", fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f)));
+    },
+    // La chiave con cui la centralina si presenta: si vede una volta sola, quelle di prima smettono di valere.
+    creaChiaveCentralina() { return archivioVero.funzione("crea_chiave_centralina", { r: ristoranteId }); },
+    async chiaviCentralina() {
+      try { return await archivioVero.leggi("chiavi_centralina", qui, "creato_il.desc"); }
+      catch (e) { if (e.tipo === "rete") return []; throw e; }
     },
 
     async perIConti(impostazioni) {

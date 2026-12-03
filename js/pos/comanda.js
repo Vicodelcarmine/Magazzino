@@ -7,6 +7,7 @@ import { filtra } from "../cerca.js";
 import { righeAperte } from "../convalida.js";
 import { aggiuntePer, baseDelPiatto } from "../varianti.js";
 import * as regole from "./regole.js";
+import * as stampa from "./stampa.js";
 
 const vero = (x) => x === true || x === 1;
 const chiaveBozza = (contoId) => "pos.bozza." + contoId;
@@ -106,7 +107,16 @@ export async function vistaConto(env) {
     const mandate = bozza;
     // La bozza si svuota PRIMA di scrivere e si rimette se la scrittura fallisce: due tocchi veloci non mandano due comande.
     bozza = []; salvaBozza(c.id, []);
-    const ok = await env.scrivi(regole.evento("comanda_inviata", c.id, dati, chi));
+    // La comanda ha un'identità sua: i fogli di stampa la portano scritta, così si sa se è uscita in ogni reparto.
+    const idComanda = nuovoId(), adesso = new Date().toISOString();
+    const ev = Object.assign(regole.evento("comanda_inviata", c.id, dati, chi, null, adesso), { id: idComanda });
+    const ok = await env.scrivi(ev, async () => {
+      const stampanti = await ctx.dati.stampanti();
+      if (!stampanti.some((s) => s.attiva !== false && s.attiva !== 0)) return;   // nessuna stampante preparata: la comanda resta solo a schermo
+      const f = stampa.fogliComanda(dati, c, chi, adesso, stampanti);
+      await ctx.dati.accodaStampe(f.fogli.map((x) => stampa.inCoda(x, c.id, idComanda)));
+      if (f.senza.length) throw new Error("Comanda inviata, ma queste righe non hanno una stampante: " + f.senza.map((r) => r.nome).join(", ") + ".");
+    });
     if (!ok) { salvaBozza(c.id, mandate); }
   }
 
@@ -168,10 +178,27 @@ export async function vistaConto(env) {
   }
   const comande = [];
   c.righe.forEach((r) => { if (!comande[r.comanda]) comande[r.comanda] = []; comande[r.comanda].push(r); });
+  // Com'è andata la stampa di ogni comanda (riferimento = la riga del registro della comanda).
+  let coda = [];
+  try { coda = (await ctx.dati.stampe()).filter((f) => f.conto_id === c.id); } catch (e) { coda = []; }
+  const ristampa = async (fogli) => {
+    await ctx.dati.accodaStampe(fogli.map((f) => ({ stampante_id: f.stampante_id, stampante: f.stampante, indirizzo: f.indirizzo, porta: f.porta,
+      titolo: f.titolo, contenuto: f.contenuto, conto_id: f.conto_id, riferimento: f.riferimento })));
+    env.ridisegna();
+  };
+  function segnoStampa(riferimento) {
+    const e = stampa.esitoDi(riferimento, coda);
+    if (e.stato === "niente") return null;
+    if (e.stato === "stampata") return h("span", { class: "bollo attivo" }, "🖨 stampata");
+    if (e.stato === "in_coda") return h("span", { class: "bollo da_completare" }, "🖨 in stampa…");
+    const rotti = e.fogli.filter((f) => f.stato === "errore");
+    return [h("span", { class: "bollo rifiutato" }, "🖨 NON stampata: " + rotti.map((f) => f.stampante).join(", ")),
+      h("button", { type: "button", class: "pericolo", onclick: () => ristampa(rotti) }, "Ristampa")];
+  }
   const inviate = c.righe.length ? [
     h("h3", {}, "Già inviate", h("span", { class: "numero" }, euro(c.totale))),
     comande.map((righe, n) => (righe ? [
-      h("p", { class: "nota" }, "Comanda " + n + " · " + ora(righe[0].inviata_il) + " · " + (righe[0].inviata_da || "?")),
+      h("p", { class: "nota dose" }, "Comanda " + n + " · " + ora(righe[0].inviata_il) + " · " + (righe[0].inviata_da || "?"), segnoStampa(righe[0].evento_id)),
       h("ul", { class: "lista" }, righe.map((r) => {
         const restano = r.qta - r.tolte;
         return h("li", { class: "riga riga-comanda" + (restano ? "" : " spento") },

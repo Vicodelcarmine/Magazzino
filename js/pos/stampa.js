@@ -1,0 +1,133 @@
+// Ciò che la cassa manda alle stampanti. Solo logica: qui si decide QUALE stampante e COSA c'è scritto sul
+// foglio; a spedirlo è la centralina del locale (centralina/), che legge la coda di stampa nell'archivio.
+//
+// Un foglio è un elenco di righe già impaginate: { t: testo, g: grande, n: neretto, c: al centro } oppure
+// { linea: true } (una riga di trattini) oppure { vuote: N }. La centralina le traduce nei comandi della
+// stampante e in fondo taglia la carta. Tenere l'impaginazione qui, e non nella centralina, vuol dire poterla
+// provare senza stampante e cambiarla senza toccare il programma che gira nel locale.
+import { pulisci } from "../numeri.js";
+import { NOME_PORTATA, PORTATE } from "./regole.js";
+
+const chiave = (t) => String(t || "").trim().toLocaleLowerCase("it");
+const vero = (x) => x === true || x === 1;
+function no(errore) { return { ok: false, errore: errore }; }
+
+export function categorieDi(stampante) {
+  let v = stampante && stampante.categorie;
+  if (typeof v === "string") { try { v = JSON.parse(v || "[]"); } catch (e) { v = []; } }
+  return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()) : [];
+}
+
+// Indirizzo sulla rete del locale: quattro numeri. La centralina rifiuta comunque tutto ciò che non è rete locale.
+export function indirizzoValido(t) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(t || "").trim());
+  return !!m && m.slice(1).every((n) => Number(n) <= 255);
+}
+
+export function stampante(input, esistenti) {
+  const nome = pulisci(input.nome);
+  if (!nome) return no("Scrivi il nome della stampante (Cucina, Bar…).");
+  if ((esistenti || []).some((s) => s.id !== input.id && chiave(s.nome) === chiave(nome))) return no("C'è già una stampante «" + nome + "».");
+  const indirizzo = String(input.indirizzo || "").trim();
+  if (!indirizzoValido(indirizzo)) return no("L'indirizzo è fatto di quattro numeri, per esempio 192.168.1.42.");
+  let porta = 9100;
+  if (input.porta != null && String(input.porta).trim() !== "") {
+    porta = Number(String(input.porta).trim());
+    if (!Number.isInteger(porta) || porta < 1 || porta > 65535) return no("La porta è un numero (di solito 9100).");
+  }
+  const viste = new Map();
+  (input.categorie || []).forEach((c) => { const t = String(c || "").trim(); if (t && !viste.has(chiave(t))) viste.set(chiave(t), t); });
+  return { ok: true, dati: { nome: nome, indirizzo: indirizzo, porta: porta, categorie: JSON.stringify(Array.from(viste.values())),
+    preconti: input.preconti === true, attiva: input.attiva !== false } };
+}
+
+// Su quale stampante esce una categoria di vendita (fra quelle accese). null = nessuna: la riga non si stampa,
+// e la cassa lo dice.
+export function stampantePer(categoria, stampanti) {
+  const k = chiave(categoria);
+  return (stampanti || []).find((s) => s.attiva !== false && s.attiva !== 0 && categorieDi(s).some((c) => chiave(c) === k)) || null;
+}
+
+// Le stampanti da cucina hanno pochi caratteri: niente accenti né simboli (il programma li scrive senza).
+export function perStampante(testo) {
+  return String(testo == null ? "" : testo).normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[«»“”]/g, '"').replace(/[’‘]/g, "'").replace(/€/g, "EUR").replace(/[–—]/g, "-").replace(/[^\x20-\x7e]/g, "").replace(/\s+/g, " ").trim();
+}
+
+const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
+
+// La comanda divisa per reparto. Restituisce:
+//   fogli:  uno per ogni stampante che ha qualcosa da fare { stampante, titolo, righe }
+//   senza:  le righe della comanda che non hanno una stampante (categoria non assegnata)
+// Su ogni foglio: reparto, tavolo in grande, coperti/chi/ora, poi le righe divise per portata, con le varianti
+// ben staccate sotto il piatto. In fondo, cosa è andato agli altri reparti (aiuta a far uscire tutto insieme).
+export function fogliComanda(dati, conto, chi, quando, stampanti) {
+  const per = new Map(), senza = [];
+  (dati.righe || []).forEach((r) => {
+    const s = stampantePer(r.categoria, stampanti);
+    if (!s) { senza.push(r); return; }
+    if (!per.has(s.id)) per.set(s.id, { stampante: s, righe: [] });
+    per.get(s.id).righe.push(r);
+  });
+  const reparti = Array.from(per.values());
+  const fogli = reparti.map((rep) => {
+    const out = [];
+    out.push({ t: perStampante(rep.stampante.nome).toUpperCase(), c: true, n: true });
+    out.push({ t: "TAVOLO " + perStampante(dati.tavolo || conto.tavolo), g: true, n: true, c: true });
+    out.push({ t: perStampante((conto.coperti || 0) + " coperti - " + (chi.nome || "") + " - " + ora(quando) + " - comanda " + (dati.numero || "")), c: true });
+    out.push({ linea: true });
+    const piu = new Set(rep.righe.map((r) => r.uscita || 1)).size > 1 || rep.righe.some((r) => (r.uscita || 1) > 1);
+    PORTATE.forEach((n) => {
+      const sue = rep.righe.filter((r) => (r.uscita || 1) === n);
+      if (!sue.length) return;
+      if (piu) out.push({ t: perStampante(NOME_PORTATA[n]).toUpperCase(), n: true });
+      sue.forEach((r) => {
+        out.push({ t: r.qta + " x " + perStampante(r.nome), g: true });
+        if (vero(r.baby)) out.push({ t: "   >> BABY", n: true });
+        (r.senza || []).forEach((x) => out.push({ t: "   >> SENZA " + perStampante(x.nome).toUpperCase(), n: true }));
+        (r.aggiunte || []).forEach((a) => out.push({ t: "   >> + " + perStampante(a.nome).toUpperCase(), n: true }));
+        if (r.nota) out.push({ t: "   >> " + perStampante(r.nota), n: true });
+      });
+      if (piu) out.push({ vuote: 1 });
+    });
+    out.push({ linea: true });
+    const altri = reparti.filter((x) => x !== rep).map((x) => perStampante(x.stampante.nome) + " " + x.righe.reduce((s, r) => s + r.qta, 0));
+    if (altri.length) out.push({ t: "Insieme a: " + altri.join(", ") });
+    if (senza.length) out.push({ t: "NON STAMPATI: " + senza.map((r) => r.qta + " " + perStampante(r.nome)).join(", "), n: true });
+    return { stampante: rep.stampante, titolo: "Comanda " + (dati.numero || "") + " tavolo " + (dati.tavolo || conto.tavolo) + " - " + rep.stampante.nome, righe: out };
+  });
+  return { fogli: fogli, senza: senza };
+}
+
+// Un foglio di prova: serve a vedere che la stampante giusta risponde.
+export function foglioDiProva(s, quando) {
+  return { stampante: s, titolo: "Prova - " + s.nome, righe: [
+    { t: "PROVA DI STAMPA", c: true, n: true }, { t: perStampante(s.nome).toUpperCase(), g: true, n: true, c: true },
+    { t: perStampante(s.indirizzo + ":" + s.porta + " - " + ora(quando)), c: true }, { linea: true },
+    { t: "Qui escono: " + (categorieDi(s).map(perStampante).join(", ") || "nessuna categoria") }, s.preconti ? { t: "E i preconti." } : { vuote: 0 }] };
+}
+
+// La riga da mettere in coda (vedi 0025_stampa.sql). riferimento = la riga del registro da cui nasce.
+export function inCoda(foglio, contoId, riferimento) {
+  const s = foglio.stampante;
+  return { stampante_id: s.id || null, stampante: s.nome, indirizzo: s.indirizzo, porta: s.porta || 9100, titolo: foglio.titolo,
+    contenuto: JSON.stringify(foglio.righe), conto_id: contoId || null, riferimento: riferimento || "" };
+}
+
+// Com'è andata la stampa di ogni cosa mandata: per ogni riferimento e stampante vale l'ULTIMO foglio
+// (una ristampa riuscita cancella l'allarme del foglio fallito prima).
+export function statoStampe(coda) {
+  const ultimi = new Map();
+  (coda || []).slice().sort((a, b) => String(a.creato_il).localeCompare(String(b.creato_il))).forEach((f) => {
+    ultimi.set((f.riferimento || f.id) + "|" + (f.stampante_id || f.stampante), f);
+  });
+  return Array.from(ultimi.values());
+}
+// Per una comanda: tutto stampato / in coda / qualcosa non è uscito.
+export function esitoDi(riferimento, coda) {
+  const suoi = statoStampe(coda).filter((f) => f.riferimento === riferimento);
+  if (!suoi.length) return { stato: "niente", fogli: [] };
+  if (suoi.some((f) => f.stato === "errore")) return { stato: "errore", fogli: suoi };
+  if (suoi.some((f) => f.stato === "da_stampare")) return { stato: "in_coda", fogli: suoi };
+  return { stato: "stampata", fogli: suoi };
+}

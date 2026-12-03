@@ -226,7 +226,7 @@ export function conti(eventi) {
       (Array.isArray(d.righe) ? d.righe : []).forEach((r) => {
         if (!r || !r.id || c.righe.some((x) => x.id === r.id)) return;      // la stessa riga non entra due volte
         c.righe.push(Object.assign({ senza: [], aggiunte: [], nota: "", uscita: 1 }, r,
-          { tolte: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "" }));
+          { tolte: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "", evento_id: e.id }));
       });
     }
     else if (e.tipo === "riga_tolta") {
