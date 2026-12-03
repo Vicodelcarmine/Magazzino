@@ -283,6 +283,46 @@ function apriTavolo(t) {
   }));
 }
 
+// Chiama una portata: lo scrive nel registro e manda ai reparti il foglio «via la 2ª portata».
+function chiamaTurno(c, portata) {
+  const id = nuovoId(), adesso = new Date().toISOString();
+  const ev = Object.assign(regole.evento("turno_chiamato", c.id, { tavolo: c.tavolo, portata: portata }, chi, null, adesso), { id: id });
+  return scrivi(ev, async () => {
+    const stampanti = await ctx.dati.stampanti();
+    if (!stampanti.some((x) => x.attiva !== false && x.attiva !== 0)) return;
+    const f = stampa.fogliTurno(c, portata, chi, adesso, stampanti);
+    await ctx.dati.accodaStampe(f.fogli.map((x) => stampa.inCoda(x, c.id, id)));
+  });
+}
+const NOME_STATO = { "attesa-2": "2ª da chiamare", "attesa-3": "3ª da chiamare", caffe: "☕ al caffè" };
+// Il tasto «Invia il 2º turno» con sotto i piatti che partono. Niente se non c'è niente da chiamare.
+function tastoTurno(c) {
+  const n = regole.turnoDaChiamare(c);
+  if (!n) return null;
+  const righe = regole.righeDelTurno(c, n);
+  return [
+    h("button", { type: "button", class: "primario grande turno-" + n, onclick: () => chiamaTurno(c, n) }, "▶ Invia il " + n + "º turno"),
+    h("p", { class: "nota" }, righe.map((r) => (r.qta - r.tolte) + " " + r.nome).join(", "))];
+}
+// Tocco lungo su un tavolo occupato: il turno da inviare, senza entrare nel conto.
+function foglioTurno(t, c) {
+  const stato = regole.statoTurno(c);
+  foglio("Tavolo " + c.tavolo,
+    tastoTurno(c) || h("p", { class: "nota" }, stato === "caffe" ? "È al caffè: non c'è niente da far partire." : "Non c'è nessuna portata da far partire."),
+    c.chiamate.length ? h("p", { class: "nota" }, c.chiamate.map((x) => regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il)).join(" · ")) : null,
+    h("div", { class: "azioni" }, h("button", { type: "button", onclick: () => { chiudiFoglio(); contoAperto = c.id; vista = "conto"; disegna(); } }, "Apri il conto")));
+}
+// Un tocco apre, un tocco lungo (o il tasto destro) fa un'altra cosa. Il tocco che segue un tocco lungo non conta.
+function conToccoLungo(nodo, breve, lungo) {
+  let timer = null, fatto = false;
+  const via = () => { clearTimeout(timer); timer = null; };
+  nodo.addEventListener("pointerdown", () => { fatto = false; via(); timer = setTimeout(() => { fatto = true; timer = null; lungo(); }, 550); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((e) => nodo.addEventListener(e, via));
+  nodo.addEventListener("contextmenu", (ev) => { ev.preventDefault(); if (!fatto) { via(); fatto = true; lungo(); } });
+  nodo.addEventListener("click", (ev) => { if (fatto) { fatto = false; ev.preventDefault(); return; } breve(); });
+  return nodo;
+}
+
 function foglioConto(t, c, s) {
   const liberi = s.tavoli.filter((x) => !x.conti.length);
   const sposta = () => conPermesso("sposta", "Spostare il tavolo " + c.tavolo, (autorizza) => {
@@ -339,21 +379,28 @@ async function vistaSala() {
   if (zona == null || s.zone.indexOf(zona) < 0) zona = s.zone[0];
   const tessera = (x) => {
     const t = x.tavolo, occupato = x.conti.length > 0, c = x.conti[0];
-    return h("button", { type: "button", class: "tavolo " + (occupato ? "occupato" : "libero") + (x.conti.length > 1 ? " doppio" : ""),
-      onclick: () => {
-        if (!occupato) return apriTavolo(t);
-        if (x.conti.length === 1) { contoAperto = c.id; vista = "conto"; return disegna(); }
-        foglio("Tavolo " + t.nome + ": " + x.conti.length + " conti", h("p", { class: "nota" }, "Questo tavolo è stato aperto due volte (da due dispositivi). Scegli il conto."),
-          h("div", { class: "azioni colonna" }, x.conti.map((k) => h("button", { type: "button", onclick: () => foglioConto(t, k, s) }, k.coperti + " coperti, aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?")))));
-      } },
+    // Il colore dice a che punto è il tavolo: una portata da far partire, al caffè, oppure occupato e basta.
+    const stato = occupato ? regole.statoTurnoTavolo(x.conti) : "";
+    const daChiamare = occupato ? x.conti.find((k) => regole.turnoDaChiamare(k)) || c : null;
+    const soldi = x.conti.reduce((n, k) => n + k.totale, 0);
+    const tasto = h("button", { type: "button", class: "tavolo " + (occupato ? "occupato " + stato : "libero") + (x.conti.length > 1 ? " doppio" : "") },
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
-      occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (x.conti.reduce((n, k) => n + k.totale, 0) ? " · " + x.conti.reduce((n, k) => n + k.totale, 0).toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null));
+      occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (soldi ? " · " + soldi.toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null),
+      NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null);
+    return conToccoLungo(tasto, () => {
+      if (!occupato) return apriTavolo(t);
+      if (x.conti.length === 1) { contoAperto = c.id; vista = "conto"; return disegna(); }
+      foglio("Tavolo " + t.nome + ": " + x.conti.length + " conti", h("p", { class: "nota" }, "Questo tavolo è stato aperto due volte (da due dispositivi). Scegli il conto."),
+        h("div", { class: "azioni colonna" }, x.conti.map((k) => h("button", { type: "button", onclick: () => foglioConto(t, k, s) }, k.coperti + " coperti, aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?")))));
+    }, () => { if (occupato) foglioTurno(t, daChiamare); });
   };
   return [
     h("ul", { class: "voci in-riga" },
       h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
       h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
+    h("p", { class: "legenda" }, h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
+      h("span", { class: "pallino caffe" }), "al caffè", h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),
     s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => h("button", { type: "button", class: z === zona ? "qui primario" : "", onclick: () => { zona = z; disegna(); } }, z))) : null,
     h("div", { class: "griglia-tavoli" }, s.tavoli.filter((x) => (x.tavolo.zona || "Sala") === zona).map(tessera)),
     s.orfani.length ? [h("h3", {}, "Conti aperti su tavoli spenti"), h("div", { class: "griglia-tavoli" }, s.orfani.map((c) =>
@@ -400,7 +447,7 @@ async function disegna() {
       const c = regole.conti(eventi).get(contoAperto);
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
-        azioniTavolo: () => foglioConto(null, c, s), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
+        azioniTavolo: () => foglioConto(null, c, s), tastoTurno: () => tastoTurno(c), foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;

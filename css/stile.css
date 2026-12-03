@@ -436,6 +436,50 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tavolo.doppio { border-style: dashed; }
 .voci.in-riga { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .voci.in-riga .voce { flex: 1 1 12rem; }
+/* i turni: lo stesso colore sul tavolo in sala e sui tasti 1ª / 2ª / 3ª della comanda */
+:root { --turno-1: var(--giallo); --turno-2: #5db2ff; --turno-3: #c594ff; --caffe: #eef1f3; }
+.tavolo.occupato.attesa-2 { background: #173f68; border-color: var(--turno-2); color: #dcefff; }
+.tavolo.occupato.attesa-3 { background: #402a66; border-color: var(--turno-3); color: #f0e4ff; }
+.tavolo.occupato.caffe { background: var(--caffe); border-color: #fff; color: #10151a; }
+.tavolo.occupato.caffe .nota { color: #3a444c; }
+.tavolo.occupato.attesa-2, .tavolo.occupato.attesa-3, .tavolo.occupato.caffe { border-width: 3px; }
+.tavolo .stato-turno { font-size: .78rem; font-weight: 700; }
+.tavolo { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.legenda { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-size: .85rem; margin: .5rem 0 0; }
+.pallino { width: .9rem; height: .9rem; border-radius: 50%; display: inline-block; margin-left: .5rem; }
+.pallino.attesa-2 { background: var(--turno-2); } .pallino.attesa-3 { background: var(--turno-3); } .pallino.caffe { background: var(--caffe); }
+.spia.turno-1 { border-color: var(--turno-1); } .spia.turno-2 { border-color: var(--turno-2); } .spia.turno-3 { border-color: var(--turno-3); }
+.spia.turno-1.accesa { background: var(--turno-1); border-color: var(--turno-1); color: var(--sopra-pieno); }
+.spia.turno-2.accesa { background: var(--turno-2); border-color: var(--turno-2); color: var(--sopra-pieno); }
+.spia.turno-3.accesa { background: var(--turno-3); border-color: var(--turno-3); color: var(--sopra-pieno); }
+h4.portata.turno-1 { color: var(--turno-1); } h4.portata.turno-2 { color: var(--turno-2); } h4.portata.turno-3 { color: var(--turno-3); }
+.bollo.turno-2 { border-color: var(--turno-2); color: var(--turno-2); } .bollo.turno-3 { border-color: var(--turno-3); color: var(--turno-3); }
+button.primario.turno-2 { background: var(--turno-2); border-color: var(--turno-2); color: var(--sopra-pieno); }
+button.primario.turno-3 { background: var(--turno-3); border-color: var(--turno-3); color: var(--sopra-pieno); }
+/* lo schermo della comanda: piatti e comanda affiancati, ognuno scorre per conto suo, la pagina no */
+.pos-pagina main:has(.comanda-corpo) { padding-bottom: 0; }
+.comanda-corpo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); grid-template-rows: minmax(0, 1fr); gap: .8rem; min-height: 0; overflow: hidden; }
+.col-piatti > input, .col-piatti > nav { flex: 0 0 auto; }
+.col-piatti { display: flex; flex-direction: column; gap: .6rem; min-height: 0; }
+.col-piatti .griglia-piatti { flex: 1 1 auto; overflow-y: auto; align-content: start; grid-auto-rows: max-content; min-height: 0; padding-bottom: .8rem; overscroll-behavior: contain; }
+.col-comanda { overflow-y: auto; min-height: 0; padding-bottom: 1rem; overscroll-behavior: contain; }
+.col-comanda .riga-comanda { flex-wrap: wrap; }
+.col-comanda .riga-comanda .nome-riga { flex-basis: 9rem; }
+/* il tasto «Invia la comanda» resta a portata di dito anche con la comanda lunga */
+.col-comanda .bozza > button.grande { position: sticky; bottom: .4rem; box-shadow: 0 0 0 .5rem var(--carta); }
+.barra-comanda { display: none; }
+@media (max-width: 47.99rem) {
+  .comanda-corpo { grid-template-columns: minmax(0, 1fr); }
+  .col-piatti .griglia-piatti { padding-bottom: 4.6rem; }
+  .barra-comanda { display: flex; align-items: center; gap: .6rem; position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; min-height: 3.6rem;
+    padding: .5rem 16px calc(.5rem + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: var(--carta); text-align: left; }
+  .barra-comanda.piena { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
+  .barra-comanda .numero { margin-left: auto; }
+  .col-comanda { display: none; }
+  .comanda-corpo.aperta .col-comanda { display: block; position: fixed; left: 0; right: 0; bottom: 3.6rem; z-index: 6; max-height: 72vh;
+    padding: .8rem 16px 1rem; background: var(--sfondo); border-top: 2px solid var(--bordo-tasto); border-radius: 14px 14px 0 0; box-shadow: 0 -12px 30px rgba(0, 0, 0, .55); }
+  .comanda-corpo.aperta .barra-comanda .freccia { transform: rotate(180deg); }
+}
 /* la comanda */
 .bozza { border: 2px solid var(--accento); border-radius: var(--raggio); padding: .7rem; margin-bottom: 1rem; background: var(--carta); }
 .bozza h3, .pos-pagina main > h3 { display: flex; align-items: baseline; gap: .6rem; margin-top: .2rem; }

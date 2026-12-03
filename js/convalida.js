@@ -67,6 +67,8 @@ export function piatto(input) {
   const dati = { nome: nome, categoria: pulisci(input.categoria), prezzo_listino: prezzo, senza_merce: input.senza_merce === true };
   // speciale lo decide il menu: si scrive solo quando arriva da lì, così salvare la scheda non lo azzera.
   if (input.speciale != null) dati.speciale = input.speciale === true;
+  // fine_pasto: ordinarlo dice alla cassa che il tavolo ha finito (caffè, amari). Si scrive solo dai moduli che lo mostrano.
+  if (input.fine_pasto != null) dati.fine_pasto = input.fine_pasto === true;
   // aggiunta: si vende sopra un altro piatto. Si scrive solo dai moduli che la mostrano, come sopra.
   if (input.aggiunta != null) {
     dati.aggiunta = input.aggiunta === true;

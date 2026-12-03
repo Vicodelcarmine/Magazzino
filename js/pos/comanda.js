@@ -38,6 +38,8 @@ export async function vistaConto(env) {
   let cerca = "";
 
   const zonaBozza = h("div", {});
+  // Sul telefono la comanda sta dietro una barra fissa in basso: qui c'è scritto quanti piatti e quanto.
+  const barra = h("button", { type: "button", class: "barra-comanda", "aria-expanded": "false" });
   const zonaPiatti = h("div", { class: "griglia-piatti" });
   const zonaCategorie = h("nav", { class: "secondario categorie" });
   const errore = h("p", { class: "errore", role: "alert" });
@@ -82,7 +84,7 @@ export async function vistaConto(env) {
           h("p", { class: "nota" }, st.tutte ? "Le modifiche valgono per tutte e " + riga.qta + "." : "Le modifiche valgono per una sola; " + (riga.qta === 2 ? "l'altra resta com'è." : "le altre " + (riga.qta - 1) + " restano come sono."))]
           : h("div", { class: "dose" }, h("span", { class: "numero" }, euro(regole.totaleRiga(r)))),
         h("h4", {}, "Portata"),
-        h("div", { class: "dose" }, regole.PORTATE.map((n) => spia(st.uscita === n, n + "ª", () => { st.uscita = n; ridisegna(); }))),
+        h("div", { class: "dose" }, regole.PORTATE.map((n) => spia(st.uscita === n, n + "ª", () => { st.uscita = n; ridisegna(); }, "turno-" + n))),
         p.baby ? [h("h4", {}, "Porzione"), h("div", { class: "dose" }, spia(!st.baby, "Intera", () => { st.baby = false; ridisegna(); }), spia(st.baby, "Baby", () => { st.baby = true; ridisegna(); }))] : null,
         // Una lista sola: prima ciò che c'è nel piatto (arancione: un tocco lo toglie), poi ciò che si può aggiungere.
         suoi.length || p.aggiunte.length ? [h("h4", {}, "Ingredienti"),
@@ -133,12 +135,17 @@ export async function vistaConto(env) {
         h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : h("span", { class: "nota" }, "tocca per cambiarla")),
       // In quale portata esce: un tocco sposta tutta la riga. Per spostarne una sola si tocca il nome.
       h("span", { class: "portate", role: "group", "aria-label": "Portata" }, regole.PORTATE.map((n) =>
-        h("button", { type: "button", class: "spia mini" + ((r.uscita || 1) === n ? " accesa" : ""), "aria-pressed": (r.uscita || 1) === n ? "true" : "false", onclick: () => sposta(r, n) }, n + "ª"))),
+        h("button", { type: "button", class: "spia mini turno-" + n + ((r.uscita || 1) === n ? " accesa" : ""), "aria-pressed": (r.uscita || 1) === n ? "true" : "false", onclick: () => sposta(r, n) }, n + "ª"))),
       h("span", { class: "numero" }, euro(regole.totaleRiga(r))));
     zonaBozza.replaceChildren(bozza.length ? h("div", { class: "bozza" },
       h("h3", {}, "Da inviare", h("span", { class: "numero" }, euro(totale))),
-      regole.perPortata(bozza).map((g) => [h("h4", { class: "portata" }, g.nome), h("ul", { class: "lista" }, g.righe.map(riga))]),
-      errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti qui sotto per comporre la comanda."));
+      regole.perPortata(bozza).map((g) => [h("h4", { class: "portata turno-" + g.portata }, g.nome), h("ul", { class: "lista" }, g.righe.map(riga))]),
+      errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti per comporre la comanda."));
+    barra.replaceChildren(
+      h("strong", {}, pezzi ? "Da inviare: " + pezzi + (pezzi === 1 ? " piatto" : " piatti") : "Conto del tavolo"),
+      h("span", { class: "numero" }, euro(pezzi ? totale : c.totale)),
+      h("span", { class: "freccia", "aria-hidden": "true" }, "▴"));
+    barra.classList.toggle("piena", pezzi > 0);
   }
 
   function disegnaPiatti() {
@@ -204,22 +211,35 @@ export async function vistaConto(env) {
         return h("li", { class: "riga riga-comanda" + (restano ? "" : " spento") },
           h("strong", { class: "quanti" }, String(restano)),
           h("span", { class: "nome-riga" }, h("strong", {}, r.nome), regole.variantiInParole(r) ? h("span", { class: "varianti" }, regole.variantiInParole(r)) : null,
-            (r.uscita || 1) > 1 ? h("span", { class: "bollo" }, (r.uscita || 1) + "ª portata") : null,
+            (r.uscita || 1) > 1 && r.fine !== true ? h("span", { class: "bollo turno-" + (r.uscita || 1) }, (r.uscita || 1) + "ª portata") : null,
             r.tolte ? h("span", { class: "bollo rifiutato" }, r.tolte === r.qta ? "tolta" : r.tolte + " tolte") : null),
           h("span", { class: "numero" }, euro(regole.totaleRiga(r))),
           restano ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
       }))] : null)),
+    // Le portate già chiamate, e se il loro foglio è uscito.
+    c.chiamate.map((x) => h("p", { class: "nota dose" }, "▶ " + regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il) + " · " + (x.da || "?"), segnoStampa(x.evento_id))),
   ] : null;
 
   disegnaBozza();
   disegnaPiatti();
+  // I piatti da una parte e la comanda dall'altra, ognuno col suo scorrimento: aggiungere piatti allunga la comanda,
+  // ma la griglia dei piatti resta ferma dov'è. Sul telefono la comanda si apre dalla barra in basso.
+  const colPiatti = h("div", { class: "col-piatti" }, campoCerca, zonaCategorie, zonaPiatti);
+  const colComanda = h("div", { class: "col-comanda" }, zonaBozza, env.tastoTurno ? env.tastoTurno() : null, inviate);
+  const corpo = h("div", { class: "comanda-corpo" }, colPiatti, colComanda, barra);
+  barra.addEventListener("click", () => { barra.setAttribute("aria-expanded", corpo.classList.toggle("aperta") ? "true" : "false"); });
+  // L'altezza è quella che resta sotto la testata: così la pagina intera non scorre mai.
+  const misura = () => {
+    if (!corpo.isConnected) { window.removeEventListener("resize", misura); return; }
+    corpo.style.height = Math.max(260, window.innerHeight - corpo.getBoundingClientRect().top) + "px";
+  };
+  window.addEventListener("resize", misura);
+  requestAnimationFrame(misura);
   return [
     h("div", { class: "testata" },
       h("button", { type: "button", onclick: env.torna }, "‹ Sala"),
       h("h2", {}, "Tavolo " + c.tavolo, h("span", { class: "nota" }, " · " + c.coperti + " coperti · dalle " + ora(c.aperto_il))),
       h("button", { type: "button", class: "leggero", onclick: env.azioniTavolo }, "Tavolo…")),
-    zonaBozza,
-    h("div", { class: "scelta-piatti" }, campoCerca, zonaCategorie, zonaPiatti),
-    inviate,
+    corpo,
   ];
 }

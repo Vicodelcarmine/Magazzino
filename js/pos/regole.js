@@ -114,6 +114,7 @@ export const EVENTI = {
   conto_annullato: "Conto annullato",
   comanda_inviata: "Comanda inviata",
   riga_tolta: "Riga tolta dopo l'invio",
+  turno_chiamato: "Portata chiamata",
 };
 
 // ----- le righe della comanda -----
@@ -124,6 +125,7 @@ const soldi = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // Le portate: in che momento esce la riga (nei dati il campo si chiama «uscita»). Tre bastano.
 export const PORTATE = [1, 2, 3];
 export const NOME_PORTATA = { 1: "Prima portata", 2: "Seconda portata", 3: "Terza portata" };
+const acceso = (x) => x === true || x === 1;
 
 // Il prezzo di UNA porzione della riga: il piatto (baby = scontato come dice il ristorante) più le aggiunte,
 // che restano sempre a prezzo pieno.
@@ -145,6 +147,8 @@ export function rigaDaPiatto(piatto, opz) {
     baby: baby,
     aggiunte: (o.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id || a.id, nome: a.nome, prezzo: soldi(a.prezzo != null ? a.prezzo : a.prezzo_listino) })),
     nota: pulisci(o.nota), uscita: PORTATE.indexOf(Number(o.uscita)) >= 0 ? Number(o.uscita) : 1,
+    // «di fine pasto» (caffè, amari): ordinarlo dice che il tavolo è alla fine. Lo decide la scheda del piatto.
+    fine: acceso(piatto.fine_pasto),
   };
 }
 // Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
@@ -182,7 +186,7 @@ export function datiComanda(conto, bozza, nuovoId) {
     id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, prezzo: soldi(a.prezzo) })),
-    nota: r.nota || "", uscita: r.uscita || 1,
+    nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true,
   }));
   if (!righe.length) throw new Error("La comanda è vuota.");
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
@@ -211,7 +215,7 @@ export function conti(eventi) {
     if (e.tipo === "conto_aperto") {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
-        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0 });
+        stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [] });
       return;
     }
     const c = per.get(e.conto_id);
@@ -229,6 +233,11 @@ export function conti(eventi) {
           { tolte: 0, comanda: c.comande, inviata_il: e.avvenuto_il, inviata_da: e.persona_nome || "", evento_id: e.id }));
       });
     }
+    else if (e.tipo === "turno_chiamato") {
+      const n = Number(d.portata);
+      // Chiamare due volte la stessa portata si può (un sollecito): restano tutte e due, la sala guarda se ce n'è almeno una.
+      if (PORTATE.indexOf(n) >= 0) c.chiamate.push({ portata: n, il: e.avvenuto_il, da: e.persona_nome || "", evento_id: e.id });
+    }
     else if (e.tipo === "riga_tolta") {
       const r = c.righe.find((x) => x.id === d.riga_id);
       if (r) r.tolte = Math.min(r.qta, r.tolte + Math.max(1, Math.round(Number(d.qta) || 1)));
@@ -237,6 +246,34 @@ export function conti(eventi) {
   per.forEach((c) => { c.totale = soldi(c.righe.reduce((s, r) => s + totaleRiga(r), 0)); });
   return per;
 }
+
+// ----- i turni: a che punto è un tavolo -----
+// Le righe di una portata ancora sul tavolo (quelle tolte non contano), senza i piatti di fine pasto.
+export function righeDelTurno(conto, portata) {
+  return ((conto && conto.righe) || []).filter((r) => (r.uscita || 1) === portata && r.qta > r.tolte && r.fine !== true);
+}
+// La prossima portata da far partire: la più bassa, dalla seconda in su, che ha piatti e non è ancora stata chiamata.
+// (La prima parte con la comanda: non si chiama.) null = niente da chiamare.
+export function turnoDaChiamare(conto) {
+  const fatte = new Set(((conto && conto.chiamate) || []).map((x) => x.portata));
+  return PORTATE.find((n) => n > 1 && !fatte.has(n) && righeDelTurno(conto, n).length) || null;
+}
+// Lo stato che la sala mostra col colore:
+//   "attesa-2" / "attesa-3" = ha quella portata ancora da far partire (viene prima di tutto: non si deve perdere);
+//   "caffe"   = è stato ordinato un piatto di fine pasto: ha finito, sta per alzarsi;
+//   "servito" = occupato, niente da chiamare.
+export function statoTurno(conto) {
+  const n = turnoDaChiamare(conto);
+  if (n) return "attesa-" + n;
+  if (((conto && conto.righe) || []).some((r) => r.fine === true && r.qta > r.tolte)) return "caffe";
+  return "servito";
+}
+// Un tavolo con più conti (raro) mostra lo stato più urgente.
+export function statoTurnoTavolo(contiDelTavolo) {
+  const stati = (contiDelTavolo || []).map(statoTurno);
+  return ["attesa-2", "attesa-3", "servito", "caffe"].find((s) => stati.indexOf(s) >= 0) || "servito";
+}
+export const NOME_TURNO = { 2: "2ª portata", 3: "3ª portata" };
 
 // La sala: per ogni tavolo acceso, i conti aperti che ha sopra (di norma uno; due se due dispositivi
 // senza rete hanno aperto lo stesso tavolo: si vedono tutti e due, niente sparisce).
@@ -270,6 +307,7 @@ export function descrivi(e) {
     const righe = Array.isArray(d.righe) ? d.righe : [];
     return "Comanda " + (d.numero || "") + " del " + tav + ": " + righe.map((r) => r.qta + " " + r.nome + (variantiInParole(r) ? " (" + variantiInParole(r) + ")" : "")).join(", ");
   }
+  if (e.tipo === "turno_chiamato") return "Chiamata la " + (NOME_TURNO[Number(d.portata)] || "portata") + " del " + tav;
   if (e.tipo === "riga_tolta") return "Tolto dal " + tav + " dopo l'invio: " + (Number(d.qta) || 1) + " " + (d.nome || "?")
     + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");
   return EVENTI[e.tipo] || e.tipo;

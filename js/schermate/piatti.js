@@ -44,6 +44,7 @@ export function campiPiatto(p, piatti) {
       name: "prezzo_listino", inputmode: "decimal", value: perCampo(p.prezzo_listino), autocomplete: "off",
     })),
     spunta("senza_merce", "Senza merce: si vende ma non consuma niente dal magazzino (coperto, acqua alla spina)", p.senza_merce === true),
+    spunta("fine_pasto", "Di fine pasto: quando lo si ordina, in cassa il tavolo risulta alla fine (caffè, amari)", vero(p.fine_pasto)),
     // Aggiunta: un piatto che si vende sopra un altro («Bufala +2 €»). Ha il suo prezzo e la sua piccola distinta.
     h("details", Object.assign({ class: "tendina" }, vero(p.aggiunta) ? { open: "" } : {}),
       h("summary", {}, h("strong", {}, "Aggiunta"), h("span", { class: "nota" }, vero(p.aggiunta) ? "sì" : "no")),

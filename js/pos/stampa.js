@@ -56,6 +56,42 @@ export function perStampante(testo) {
 
 const ora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }); };
 
+// Un piatto sul foglio: quantità e nome in grande, e sotto, ben staccate, le sue varianti.
+function righePiatto(r, quanti) {
+  const out = [{ t: quanti + " x " + perStampante(r.nome), g: true }];
+  if (vero(r.baby)) out.push({ t: "   >> BABY", n: true });
+  (r.senza || []).forEach((x) => out.push({ t: "   >> SENZA " + perStampante(x.nome).toUpperCase(), n: true }));
+  (r.aggiunte || []).forEach((a) => out.push({ t: "   >> + " + perStampante(a.nome).toUpperCase(), n: true }));
+  if (r.nota) out.push({ t: "   >> " + perStampante(r.nota), n: true });
+  return out;
+}
+
+// «Via la seconda portata»: quando il cameriere chiama un turno, ogni reparto che ha piatti di quella portata
+// riceve un foglio con il tavolo, la scritta VIA e l'elenco dei suoi piatti (quelli ancora sul tavolo: i tolti no).
+// La comanda intera era già uscita all'invio: questo dice soltanto «adesso».
+export function fogliTurno(conto, portata, chi, quando, stampanti) {
+  const per = new Map(), senza = [];
+  (conto.righe || []).filter((r) => (r.uscita || 1) === portata && r.qta > (r.tolte || 0) && r.fine !== true).forEach((r) => {
+    const s = stampantePer(r.categoria, stampanti);
+    if (!s) { senza.push(r); return; }
+    if (!per.has(s.id)) per.set(s.id, { stampante: s, righe: [] });
+    per.get(s.id).righe.push(r);
+  });
+  const nome = { 2: "2a PORTATA", 3: "3a PORTATA" }[portata] || portata + "a PORTATA";
+  const fogli = Array.from(per.values()).map((rep) => {
+    const out = [];
+    out.push({ t: perStampante(rep.stampante.nome).toUpperCase(), c: true, n: true });
+    out.push({ t: "TAVOLO " + perStampante(conto.tavolo), g: true, n: true, c: true });
+    out.push({ t: "VIA LA " + nome, g: true, n: true, c: true });
+    out.push({ t: perStampante((conto.coperti || 0) + " coperti - " + (chi.nome || "") + " - " + ora(quando)), c: true });
+    out.push({ linea: true });
+    rep.righe.forEach((r) => righePiatto(r, r.qta - (r.tolte || 0)).forEach((x) => out.push(x)));
+    out.push({ linea: true });
+    return { stampante: rep.stampante, titolo: "Via la " + nome.toLowerCase() + " tavolo " + conto.tavolo + " - " + rep.stampante.nome, righe: out };
+  });
+  return { fogli: fogli, senza: senza };
+}
+
 // La comanda divisa per reparto. Restituisce:
 //   fogli:  uno per ogni stampante che ha qualcosa da fare { stampante, titolo, righe }
 //   senza:  le righe della comanda che non hanno una stampante (categoria non assegnata)
@@ -81,13 +117,7 @@ export function fogliComanda(dati, conto, chi, quando, stampanti) {
       const sue = rep.righe.filter((r) => (r.uscita || 1) === n);
       if (!sue.length) return;
       if (piu) out.push({ t: perStampante(NOME_PORTATA[n]).toUpperCase(), n: true });
-      sue.forEach((r) => {
-        out.push({ t: r.qta + " x " + perStampante(r.nome), g: true });
-        if (vero(r.baby)) out.push({ t: "   >> BABY", n: true });
-        (r.senza || []).forEach((x) => out.push({ t: "   >> SENZA " + perStampante(x.nome).toUpperCase(), n: true }));
-        (r.aggiunte || []).forEach((a) => out.push({ t: "   >> + " + perStampante(a.nome).toUpperCase(), n: true }));
-        if (r.nota) out.push({ t: "   >> " + perStampante(r.nota), n: true });
-      });
+      sue.forEach((r) => righePiatto(r, r.qta).forEach((x) => out.push(x)));
       if (piu) out.push({ vuote: 1 });
     });
     out.push({ linea: true });
