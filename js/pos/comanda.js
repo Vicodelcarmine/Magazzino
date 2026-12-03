@@ -72,15 +72,25 @@ export async function vistaConto(env) {
     const ingredienti = righeAperte(righe).map((r) => perId.get(r.articolo_id)).filter(Boolean);
     // La base (l'impasto e ciò di cui è fatto: farina, sale, olio) non si può togliere: non si mostra.
     const base = baseDelPiatto(articoli, righePrep);
+    // Di ogni aggiunta serve sapere di che gruppo è (latticini, carne, verdure, altro): lo dice il suo nome o,
+    // se non basta, la categoria in magazzino dell'ingrediente di cui è fatta.
+    const aggiunte = aggiuntePer(piatto, piatti), gruppi = new Map();
+    if (aggiunte.length) {
+      let tutte = [];
+      try { tutte = await ctx.dati.righeRicette(); } catch (e) { tutte = []; }
+      const suo = new Map();
+      tutte.forEach((r) => { if (r.articolo_id && !suo.has(r.piatto_id)) suo.set(r.piatto_id, perId.get(r.articolo_id)); });
+      aggiunte.forEach((a) => gruppi.set(a.id, reparti.gruppoAggiunta(a.nome, (suo.get(a.id) || {}).categoria)));
+    }
     return { ingredienti: ingredienti, togliibili: ingredienti.filter((a) => !base.has(a.id)),
-      baby: ingredienti.some((a) => vero(a.baby_intero)), aggiunte: aggiuntePer(piatto, piatti) };
+      baby: ingredienti.some((a) => vero(a.baby_intero)), aggiunte: aggiunte, gruppi: gruppi };
   }
 
   async function modificaRiga(riga) {
     const piatto = piatti.find((p) => p.id === riga.piatto_id);
     if (!piatto) return;
     let p;
-    try { p = await possibilita(piatto); } catch (e) { p = { ingredienti: [], togliibili: [], baby: false, aggiunte: [] }; }
+    try { p = await possibilita(piatto); } catch (e) { p = { ingredienti: [], togliibili: [], baby: false, aggiunte: [], gruppi: new Map() }; }
     const suoi = p.togliibili;
     const piu = riga.qta > 1;
     // Con più porzioni uguali si lavora UNA porzione alla volta (la bufala solo su una, una alla seconda portata…):
@@ -99,14 +109,21 @@ export async function vistaConto(env) {
     // Con tanti ingredienti si cerca scrivendo: restano quelli che cominciano così, più ciò che è già stato toccato.
     let cercaIngr = "";
     const campoIngr = h("input", { type: "search", placeholder: "Cerca un ingrediente", "aria-label": "Cerca un ingrediente", autocomplete: "off" });
-    const zonaIngr = h("div", { class: "dose ingredienti" });
+    const zonaIngr = h("div", {});
     function disegnaIngredienti() {
       const trovati = cercaIngr ? new Set(filtra(suoi.concat(p.aggiunte), cercaIngr, "").map((a) => a.id)) : null;
       const si = (a, toccato) => !trovati || trovati.has(a.id) || toccato;
       const tolti = suoi.filter((a) => si(a, st.senza.has(a.id))), messi = p.aggiunte.filter((a) => si(a, st.aggiunte.has(a.id)));
-      zonaIngr.replaceChildren(...tolti.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : ""))),
-        ...messi.map((a) => spia(st.aggiunte.has(a.id), (st.aggiunte.has(a.id) ? "+ " : "") + a.nome + " " + euro(a.prezzo_listino), () => gira(st.aggiunte, a.id), "aggiunta")),
-        ...(tolti.length || messi.length ? [] : [h("span", { class: "nota" }, "Nessun ingrediente così.")]));
+      // Sopra, ciò che c'è nel piatto (arancione: un tocco lo toglie). Sotto, le aggiunte: riquadri tutti uguali,
+      // divisi in gruppi col loro colore, in ordine alfabetico, senza prezzo (il totale della riga è in alto).
+      const gruppi = reparti.aggiunteInGruppi(messi, (a) => (p.gruppi && p.gruppi.get(a.id)) || "altro");
+      zonaIngr.replaceChildren(...[
+        tolti.length ? h("div", { class: "dose ingredienti" }, tolti.map((a) => spia(!st.senza.has(a.id), (st.senza.has(a.id) ? "SENZA " : "") + a.nome, () => gira(st.senza, a.id), "ingrediente" + (st.senza.has(a.id) ? " tolto" : "")))) : null,
+        ...gruppi.map((g) => h("div", { class: "gruppo-aggiunte gruppo-" + g.id },
+          h("p", { class: "titolo-gruppo" }, h("span", { "aria-hidden": "true" }, g.icona + " "), g.nome),
+          h("div", { class: "griglia-aggiunte" }, g.voci.map((a) => { const messa = st.aggiunte.has(a.id);
+            return h("button", { type: "button", class: "tasto-aggiunta" + (messa ? " messa" : ""), "aria-pressed": messa ? "true" : "false", onclick: () => gira(st.aggiunte, a.id) }, (messa ? "✓ " : "") + a.nome); })))),
+        tolti.length || messi.length ? null : h("span", { class: "nota" }, "Nessun ingrediente così.")].filter(Boolean));
     }
     campoIngr.addEventListener("input", () => { cercaIngr = campoIngr.value.trim(); disegnaIngredienti(); });
     function ridisegna() {
@@ -131,7 +148,10 @@ export async function vistaConto(env) {
           h("button", { type: "button", class: "pericolo", onclick: () => { const altre = resto(); env.chiudiFoglio(); cambiaBozza(altre); } }, piu && !st.tutte ? "Togline una" : "Togli la riga"))));
     }
     ridisegna();
-    env.foglio(riga.nome + (piu ? " × " + riga.qta : ""), corpo);
+    const velo = env.foglio(riga.nome + (piu ? " × " + riga.qta : ""), corpo);
+    // Con tante aggiunte la finestra su tablet si allarga (sul telefono resta com'è).
+    const carta = velo && velo.querySelector ? velo.querySelector(".foglio") : null;
+    if (carta && suoi.length + p.aggiunte.length > 8) carta.classList.add("largo");
   }
 
   async function invia(tasto) {
@@ -187,7 +207,7 @@ export async function vistaConto(env) {
     // quindi è il tasto stesso a dire «preso» (pieno, arancione) e quanti.
     const presi = new Map();
     bozza.forEach((r) => presi.set(r.piatto_id, (presi.get(r.piatto_id) || 0) + r.qta));
-    zonaPiatti.replaceChildren(...(lista.length ? lista.map((p) => {
+    const tasto = (p) => {
       const mancano = senzaMerce.get(p.id), sp = reparti.spina(p), quanti = presi.get(p.id) || 0;
       return h("button", { type: "button", class: "piatto-tasto" + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
@@ -196,7 +216,14 @@ export async function vistaConto(env) {
         // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
         p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);
-    }) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
+    };
+    // Le spine stanno in cima, a coppie: ogni tipo su una riga sua, la piccola a sinistra e la media a destra,
+    // su ogni schermo. Se a un tipo manca una misura, il suo posto resta vuoto: le colonne non si sfalsano.
+    const coppie = cerca ? [] : reparti.righeSpine(lista);
+    const inCoppia = new Set(coppie.reduce((tutti, r) => tutti.concat(r.filter(Boolean)), []));
+    zonaPiatti.replaceChildren(...(lista.length ? [
+      coppie.length ? h("div", { class: "spine-coppie" }, coppie.map((r) => r.map((p) => (p ? tasto(p) : h("span", { "aria-hidden": "true" }))))) : null,
+      ...lista.filter((p) => !inCoppia.has(p)).map(tasto)].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => {
       const a = reparti.aspetto(k);
       return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), style: "--tinta: " + a.colore, "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",

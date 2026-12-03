@@ -67,6 +67,30 @@ export function aspetto(reparto) {
   return t ? { icona: t[1], colore: t[2] } : { icona: "🍽️", colore: "#94a3b8" };
 }
 
+// Le aggiunte in cassa stanno in quattro gruppi, ognuno col suo colore: se chiedono le zucchine si va nel verde.
+// Il gruppo si ricava dal nome dell'aggiunta e, se il nome non dice niente, dalla categoria che il suo ingrediente
+// ha in magazzino.
+export const GRUPPI_AGGIUNTE = [
+  { id: "latticini", nome: "Latticini", icona: "🧀" }, { id: "carne", nome: "Carne e insaccati", icona: "🥓" },
+  { id: "verdure", nome: "Verdure", icona: "🥬" }, { id: "altro", nome: "Altro", icona: "➕" }];
+const REGOLE_AGGIUNTE = [
+  ["latticini", /lattic|formagg|mozzarell|fiordilatte|fior di latte|burrat|bufal|ricott|scamorz|gorgonzol|parmigian|grana|pecorino|panna|stracciatell|provol|mascarpon|taleggi|caciocavall/],
+  ["carne", /carne|salum|insaccat|prosciutt|salam|salsicc|wurstel|speck|pancett|nduja|ventricin|sbriciolon|mortadell|bresaol|guancial|porchett|pollo|manzo|lardo|spianata|cotto|crudo/],
+  ["verdure", /verdur|frutta|ortagg|zucchin|melanzan|peperon|fungh|cipoll|pomodo|rucol|basilic|carciof|carcif|cime di rapa|friariell|patat|oliv[ea]|spinac|insalat|radicchi|aglio|mais|capper|asparag|broccol|porcin/]];
+export function gruppoAggiunta(nome, categoriaArticolo) {
+  for (const testo of [semplice(nome), semplice(categoriaArticolo)]) {
+    if (/olio/.test(testo) && testo === semplice(nome)) continue;        // «olio d'oliva» non è una verdura
+    const t = REGOLE_AGGIUNTE.find((x) => x[1].test(testo));
+    if (t) return t[0];
+  }
+  return "altro";
+}
+// Le aggiunte divise nei gruppi, ognuno in ordine alfabetico; i gruppi vuoti non ci sono. gruppoDi(a) → id del gruppo.
+export function aggiunteInGruppi(aggiunte, gruppoDi) {
+  return GRUPPI_AGGIUNTE.map((g) => Object.assign({}, g, { voci: (aggiunte || []).filter((a) => gruppoDi(a) === g.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it")) }))
+    .filter((g) => g.voci.length);
+}
+
 // Le birre alla spina si riconoscono dal nome («CHIARA MEDIA», «IPA PICCOLA»): in cassa stanno in cima al loro
 // reparto, un colore per tipo e una sfumatura per misura (piccola più chiara, media piena), così si trovano a colpo.
 const TIPI_SPINA = ["chiara", "rossa", "ipa", "blanche"], MISURE_SPINA = ["piccola", "media", "grande"];
@@ -84,5 +108,18 @@ export function inOrdine(piatti) {
     if (x || y) return x ? -1 : 1;
     return String(a.nome).localeCompare(String(b.nome), "it");
   });
+}
+// Le spine di un elenco, a righe di due: [piccola, media] per ogni tipo, nell'ordine dei tipi. Una misura che non
+// c'è lascia il posto vuoto (null). Una «grande» va su una riga sua, a destra.
+export function righeSpine(piatti) {
+  const perTipo = new Map();
+  (piatti || []).forEach((p) => { const s = spina(p); if (!s) return; if (!perTipo.has(s.tipo)) perTipo.set(s.tipo, {}); if (!perTipo.get(s.tipo)[s.misura]) perTipo.get(s.tipo)[s.misura] = p; });
+  const out = [];
+  TIPI_SPINA.filter((t) => perTipo.has(t)).forEach((t) => {
+    const m = perTipo.get(t);
+    if (m.piccola || m.media) out.push([m.piccola || null, m.media || null]);
+    if (m.grande) out.push([null, m.grande]);
+  });
+  return out;
 }
 export function pulisciReparto(testo) { return String(testo || "").replace(/\s+/g, " ").trim().slice(0, 40); }

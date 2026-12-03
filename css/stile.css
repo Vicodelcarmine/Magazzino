@@ -555,6 +555,8 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.spina-rossa { --spina: #c0392b; }
 .piatto-tasto.spina-ipa { --spina: #e67e22; }
 .piatto-tasto.spina-blanche { --spina: #8fd3f4; }
+/* Le spine a coppie: una riga per tipo, piccola a sinistra e media a destra, larghe quanto tutta la griglia. */
+.griglia-piatti .spine-coppie { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .3rem; }
 /* Se la birra manca resta il suo colore: lo dicono il bordo rosso e la scritta. */
 .piatto-tasto.spina.manca { border-color: #ff5a4f; }
 .piatto-tasto.spina .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
@@ -569,6 +571,19 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .spia { border-radius: 99px; padding: .45rem .9rem; }
 .spia.accesa { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); font-weight: 700; }
 .foglio h4 { margin: .9rem 0 .35rem; }
+@media (min-width: 700px) { .foglio.largo { max-width: min(62rem, 94vw); max-height: 88vh; } }
+/* Le aggiunte: riquadri tutti uguali, in quattro gruppi col loro colore. Quella scelta è piena, con la spunta. */
+.gruppo-aggiunte { --gruppo: #93c5fd; margin-top: .7rem; }
+.gruppo-aggiunte.gruppo-latticini { --gruppo: #fde68a; }
+.gruppo-aggiunte.gruppo-carne { --gruppo: #f87171; }
+.gruppo-aggiunte.gruppo-verdure { --gruppo: #4ade80; }
+.gruppo-aggiunte.gruppo-altro { --gruppo: #93c5fd; }
+.gruppo-aggiunte .titolo-gruppo { margin: 0 0 .35rem; font-weight: 800; color: var(--gruppo); }
+.griglia-aggiunte { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: .45rem; }
+.tasto-aggiunta { min-height: 3.4rem; padding: .4rem .5rem; border-radius: 12px; border: 2px solid var(--gruppo); background: color-mix(in srgb, var(--gruppo) 16%, transparent);
+  font-weight: 700; font-size: .95rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.tasto-aggiunta.messa { background: var(--gruppo); color: #0b1220; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gruppo) 45%, transparent); }
+@media (max-width: 699px) { .griglia-aggiunte { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .riga-comanda .numero { flex: 0 0 auto; margin-left: 0; }
 .riga-comanda .nome-riga strong, .riga-comanda .varianti { overflow-wrap: anywhere; }
 .spia.ingrediente { background: var(--s-piatto); border-color: var(--c-piatto); color: var(--c-piatto); font-weight: 700; }
