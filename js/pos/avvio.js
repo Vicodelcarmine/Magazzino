@@ -1034,6 +1034,15 @@ function foglioConto(t, c, s) {
 
 function testata() {
   const st = ctx.dati.stato();
+  // Dentro un tavolo la riga dei tasti non serve e ruba spazio ai piatti: resta solo in sala. Se però c'è qualcosa
+  // che non va (senza rete, fogli non stampati), quello si vede anche dentro il tavolo.
+  if (vista === "conto") {
+    const segni = [st.fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete") : null,
+      st.inAttesa ? h("span", { class: "bollo da_completare" }, st.inAttesa + " da spedire") : null,
+      st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
+      nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null].filter(Boolean);
+    return segni.length ? h("header", { class: "pos-testata solo-segni" }, segni) : null;
+  }
   return h("header", { class: "pos-testata" },
     h("strong", { class: "nome-locale" }, ctx.ristorante.nome),
     st.fuoriLinea ? h("span", { class: "bollo da_completare" }, "senza rete") : null,

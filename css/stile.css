@@ -525,14 +525,20 @@ button.grande { width: 100%; min-height: 3.4rem; font-size: 1.15rem; font-weight
 .scelta-piatti { display: grid; gap: .6rem; margin-bottom: 1.2rem; }
 nav.categorie { display: flex; gap: .4rem; overflow-x: auto; margin: 0; padding-bottom: .2rem; }
 nav.categorie button { white-space: nowrap; flex: 0 0 auto; }
-/* I reparti in cassa: tasti grandi col disegnino e un colore loro. Sul telefono scorrono di lato; su tablet stanno tutti a vista. */
+/* I reparti in cassa: tasti grandi col disegnino e un colore loro. */
 nav.categorie .reparto-tasto { --tinta: #94a3b8; display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 5.8rem; min-height: 5rem; padding: .45rem .6rem;
   border: 2px solid var(--tinta); border-radius: 14px; background: color-mix(in srgb, var(--tinta) 14%, transparent); font-weight: 700; font-size: .92rem; line-height: 1.15; white-space: normal; text-align: center; }
 nav.categorie .reparto-tasto .icona { font-size: 2rem; line-height: 1; }
 nav.categorie .reparto-tasto.qui { background: var(--tinta); color: #0b1220; box-shadow: 0 0 0 3px color-mix(in srgb, var(--tinta) 45%, transparent); }
-@media (min-width: 700px) {
-  nav.categorie { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); overflow: visible; gap: .5rem; }
-  nav.categorie .reparto-tasto { min-width: 0; }
+/* Su ogni schermo i reparti stanno su UNA riga che scorre di lato: così sotto resta tutto lo spazio per i piatti. */
+nav.categorie { scroll-snap-type: x proximity; scrollbar-width: thin; }
+nav.categorie .reparto-tasto { scroll-snap-align: start; }
+.col-piatti, .col-piatti > nav { min-width: 0; max-width: 100%; }
+/* Sul telefono i piatti stanno sempre su due colonne, anche con i caratteri grandi: la lista non diventa lunghissima. */
+@media (max-width: 699px) {
+  .col-piatti .griglia-piatti { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .col-piatti .piatto-tasto { min-height: 3.6rem; padding: .45rem .55rem; overflow-wrap: anywhere; }
+  nav.categorie .reparto-tasto { min-width: 5rem; min-height: 4.4rem; font-size: .85rem; }
 }
 .griglia-piatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
 .piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
