@@ -17,7 +17,10 @@ import { campiArticolo } from "./articoli.js";
 
 const giorno = (d) => { const p = String(d || "").slice(0, 10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : "—"; };
 const STATI = { caricata: ["caricata", "attivo"], da_caricare: ["da caricare", "da_completare"], annullata: ["annullata", "rifiutato"] };
-const bolloStato = (f) => h("span", { class: "bollo " + STATI[f.stato][1] }, STATI[f.stato][0]);
+// Una fattura tolta perché non è merce (l'abbonamento di un servizio, una bolletta…): resta in archivio come «annullata».
+export const NOTA_NON_MERCE = "non è merce";
+const tolta = (f) => f.stato === "annullata" && f.nota === NOTA_NON_MERCE;
+const bolloStato = (f) => h("span", { class: "bollo " + STATI[f.stato][1] }, tolta(f) ? "tolta: non è merce" : STATI[f.stato][0]);
 
 // La fattura che si sta rivedendo. Resta finché non la si carica o non se ne apre un'altra:
 // così si può uscire un attimo (per creare un articolo che manca) e tornare senza rifare tutto.
@@ -30,22 +33,29 @@ async function fornitoreMetro(ctx) {
 }
 
 // Il fornitore scritto nella fattura XML, fra quelli che ci sono: stesso nome (senza «S.r.l.» e simili),
-// oppure stessa prima parola quando un solo fornitore comincia così. Se non c'è, nasce adesso.
-async function fornitoreDaNome(ctx, nome) {
+// oppure stessa prima parola quando un solo fornitore comincia così. Se non c'è, nasce adesso;
+// ma non per ciò che arriva da solo per posta (crea = false): lì uno sconosciuto si ferma, e decide il titolare.
+async function fornitoreDaNome(ctx, nome, crea) {
   const tutti = await ctx.dati.fornitori();
   const pulito = (s) => carico.nomeFornitore(s);
   const voluto = pulito(nome);
   if (!voluto) throw new Error("Nella fattura non trovo il nome del fornitore.");
-  const uguale = tutti.find((f) => pulito(f.nome) === voluto);
-  if (uguale) return uguale;
   const prima = voluto.split(" ")[0];
   const simili = tutti.filter((f) => pulito(f.nome).split(" ")[0] === prima);
-  if (prima.length >= 4 && simili.length === 1) return simili[0];
+  const trovato = tutti.find((f) => pulito(f.nome) === voluto) || (prima.length >= 4 && simili.length === 1 ? simili[0] : null);
+  // Un fornitore messo fuori uso vale come sconosciuto per la posta (così chi è stato tolto non rientra ogni mese).
+  if (trovato && !(crea === false && trovato.attivo === false)) return trovato;
+  if (crea === false) {
+    const e = new Error("«" + nome.trim() + "» non è fra i tuoi fornitori: non l'ho messa fra le fatture da caricare. Se è merce, accettala da qui.");
+    e.tipo = "sconosciuto";
+    throw e;
+  }
+  if (trovato) return trovato;
   return ctx.dati.salvaFornitore({ nome: nome.trim() }, tutti);
 }
 
 // Legge un file (PDF di un fornitore conosciuto, o XML) e dice di che fornitore è. nome serve solo a riconoscere i .p7m.
-async function leggiFile(ctx, bytes, nome) {
+async function leggiFile(ctx, bytes, nome, soloConosciuti) {
   if (/\.p7m$/i.test(nome || "")) {
     throw new Error("Questo è un file firmato (.p7m): per ora non lo so aprire. Dal cassetto fiscale scarica la versione «file fattura» in XML.");
   }
@@ -71,7 +81,7 @@ async function leggiFile(ctx, bytes, nome) {
     const testo = new TextDecoder("utf-8").decode(bytes);
     if (!xml.eFatturaXml(testo)) throw new Error("Non riconosco questo file: non è una fattura Metro in PDF né una fattura elettronica in XML.");
     lettura = xml.leggi(testo);
-    if (lettura.ok) fornitore = await fornitoreDaNome(ctx, lettura.fornitore);
+    if (lettura.ok) fornitore = await fornitoreDaNome(ctx, lettura.fornitore, !soloConosciuti);
     origine = "xml";
   }
   if (!lettura.ok) throw new Error(lettura.errore || "Non sono riuscito a leggere le righe di questa fattura.");
@@ -111,6 +121,18 @@ export function guardaPosta(ctx) {
   if (!postaInCorso) postaInCorso = giroDellaPosta(ctx).finally(() => { postaInCorso = null; });
   return postaInCorso;
 }
+// Registra come «da caricare» la fattura di un allegato della posta. soloConosciuti: un XML di chi non è in anagrafica si ferma.
+async function registraDallaPosta(ctx, p, soloConosciuti) {
+  const letto = await leggiFile(ctx, daBase64(await ctx.dati.filePosta(p.id)), p.nome_file, soloConosciuti);
+  const f = await ctx.dati.registraArrivata({ fornitore_id: letto.fornitore.id, numero: letto.lettura.numero, data: letto.lettura.data,
+    imponibile: letto.lettura.imponibile, impronta: letto.impronta });
+  await ctx.dati.segnaPosta(p.id, { stato: "fattura", fattura_id: f.id, nota: "" });
+  return f;
+}
+// Il titolare dice che l'allegato fermato è davvero di un suo fornitore: il fornitore nasce e la fattura entra fra quelle da caricare.
+export const MARCA_SCONOSCIUTO = "non è fra i tuoi fornitori";
+export const daAccettare = (p) => p.stato === "scartata" && String(p.nota || "").indexOf(MARCA_SCONOSCIUTO) >= 0;
+export function accettaDallaPosta(ctx, p) { return registraDallaPosta(ctx, p, false); }
 async function giroDellaPosta(ctx) {
   const esito = { fatture: 0, scartate: 0, restano: 0 };
   if (!ctx.titolare) return esito;
@@ -118,10 +140,7 @@ async function giroDellaPosta(ctx) {
   esito.restano = Math.max(0, nuove.length - PER_VOLTA);
   for (const p of nuove.slice(0, PER_VOLTA)) {
     try {
-      const letto = await leggiFile(ctx, daBase64(await ctx.dati.filePosta(p.id)), p.nome_file);
-      const f = await ctx.dati.registraArrivata({ fornitore_id: letto.fornitore.id, numero: letto.lettura.numero, data: letto.lettura.data,
-        imponibile: letto.lettura.imponibile, impronta: letto.impronta });
-      await ctx.dati.segnaPosta(p.id, { stato: "fattura", fattura_id: f.id, nota: "" });
+      await registraDallaPosta(ctx, p, true);
       esito.fatture += 1;
     } catch (e) {
       if (e.tipo === "rete" || e.tipo === "sessione") break; // non è colpa del file: si riprova la prossima volta
@@ -130,8 +149,9 @@ async function giroDellaPosta(ctx) {
       await ctx.dati.segnaPosta(p.id, { stato: "scartata", nota: String(e.message || "Non letto").slice(0, 300) });
       // Non è una fattura: il documento non deve restare nel magazzino (può essere una busta paga, un atto…).
       // Ma se la manda un fornitore che conosciamo, il file si tiene: è una sua fattura che non so ancora leggere.
-      let daFornitore = false;
-      try { daFornitore = mittenteFornitore(p.mittente, await ctx.dati.fornitori()); } catch (x) { daFornitore = false; }
+      // E si tiene anche la fattura XML di uno sconosciuto: il titolare può accettarla dalla pagina della posta.
+      let daFornitore = e.tipo === "sconosciuto";
+      if (!daFornitore) try { daFornitore = mittenteFornitore(p.mittente, await ctx.dati.fornitori()); } catch (x) { daFornitore = false; }
       if (!daFornitore) {
         try { await ctx.dati.svuotaFilePosta(p.id); } catch (x) { /* resta la riga scartata; si riprova dalla pagina della posta */ }
       }
@@ -442,7 +462,8 @@ export async function scheda(ctx, id, ridisegna) {
       ? "Arrivata per posta" + (arrivo.mittente ? " da " + mittenteBreve(arrivo.mittente) : "") + " e non ancora entrata in magazzino."
       : "Questa fattura non è ancora entrata in magazzino. Per caricarla, torna a Fatture e carica il suo file.") : null,
     rivediDallaPosta ? h("div", { class: "azioni" }, rivediDallaPosta) : null,
-    f.stato === "annullata" ? h("p", { class: "nota avviso" }, "Il carico di questa fattura è stato annullato: la merce non conta in magazzino. Per rifarlo, carica di nuovo il file.") : null,
+    tolta(f) ? h("p", { class: "nota avviso" }, "Questa fattura è stata tolta perché non è merce: non conta in magazzino né nei totali. Resta qui solo perché, se la rimandano, non rientri.") : null,
+    f.stato === "annullata" && !tolta(f) ? h("p", { class: "nota avviso" }, "Il carico di questa fattura è stato annullato: la merce non conta in magazzino. Per rifarlo, carica di nuovo il file.") : null,
     righe.length ? h("ul", { class: "lista" }, righe.map((r) => {
       const a = r.articolo_id ? perId.get(r.articolo_id) : null;
       return h("li", { class: "riga" + (r.azione === "carica" ? " tipo-articolo" : " spento") },
@@ -452,6 +473,10 @@ export async function scheda(ctx, id, ridisegna) {
           : "non caricata"));
     })) : null,
     errore,
+    ctx.titolare && f.stato === "da_caricare" ? h("div", { class: "azioni" },
+      conConferma("Non è merce: toglila", "Sì, toglila dalle fatture da caricare", async () => {
+        try { await ctx.dati.annullaFattura(f, NOTA_NON_MERCE); location.hash = "#/fatture"; } catch (e) { errore.textContent = e.message; }
+      })) : null,
     ctx.titolare && f.stato === "caricata" && f.origine !== "importazione" ? h("div", { class: "azioni" },
       conConferma("Annulla il carico di questa fattura", "Sì, annulla tutto il carico", async () => {
         try { await ctx.dati.annullaFattura(f); ridisegna(); } catch (e) { errore.textContent = e.message; }

@@ -2,6 +2,7 @@
 import { h, vuoto, conConferma } from "../dom.js";
 import { CONFIG } from "../config.js";
 import { programma, manifesto, mittenteBreve } from "../posta.js";
+import { daAccettare, accettaDallaPosta } from "./fatture.js";
 
 const quando = (t) => (t ? new Date(t).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "mai");
 
@@ -71,7 +72,8 @@ export async function pagina(ctx, nomeArchivio, ridisegna) {
       p.stato === "fattura" ? "fattura" : p.stato === "nuova" ? "da guardare" : "scartato"),
     h("span", { class: "nota" }, [mittenteBreve(p.mittente), quando(p.ricevuta_il), p.stato === "scartata" ? p.nota : null].filter(Boolean).join(" · ")),
     p.stato === "fattura" && p.fattura_id ? h("a", { href: "#/fatture/" + p.fattura_id }, "Apri la fattura") : null,
-    null);
+    daAccettare(p) ? conConferma("È un mio fornitore: accettala", "Sì, mettila fra le fatture da caricare",
+      () => prova(() => accettaDallaPosta(ctx, p))) : null);
 
   return h("section", {},
     h("div", { class: "testata" }, h("h2", {}, "Fatture dalla posta")),

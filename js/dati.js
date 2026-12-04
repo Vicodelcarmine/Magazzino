@@ -442,7 +442,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     },
     // Annulla il carico di una fattura: ogni suo movimento viene annullato (non cancellato) e i
     // prezzi che aveva portato escono dal confronto. La fattura resta in elenco, segnata «annullata».
-    async annullaFattura(fattura) {
+    // Con una nota («non è merce») serve anche a togliere una fattura arrivata per sbaglio e mai caricata.
+    async annullaFattura(fattura, nota) {
       const vivi = await api.carichiDiFattura(fattura.id);
       const adesso = new Date().toISOString();
       const io = archivio.utente().id;
@@ -453,7 +454,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
           await archivio.modifica("prezzi", { origine: "movimento:" + m.id, ristorante_id: ristoranteId }, { annullato_il: adesso });
         }
       }
-      await modifica("fatture", fattura.id, { stato: "annullata" });
+      await modifica("fatture", fattura.id, { stato: "annullata", nota: nota || "" });
       return vivi.length;
     },
 
