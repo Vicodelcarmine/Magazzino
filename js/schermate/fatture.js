@@ -441,7 +441,7 @@ export async function scheda(ctx, id, ridisegna) {
   const vivi = await ctx.dati.carichiDiFattura(f.id);
   const errore = h("p", { class: "errore", role: "alert" });
   // Se la fattura è arrivata per posta, il suo file è nella cassetta: la si rivede e carica da qui, senza cercarlo.
-  const arrivo = f.stato !== "caricata" && ctx.titolare ? (await ctx.dati.posta()).find((p) => p.fattura_id === f.id) : null;
+  const arrivo = f.stato !== "caricata" && !tolta(f) && ctx.titolare ? (await ctx.dati.posta()).find((p) => p.fattura_id === f.id) : null;
   const rivediDallaPosta = arrivo ? h("button", { type: "button", class: "primario", onclick: async (ev) => {
     errore.textContent = "";
     ev.target.disabled = true;
