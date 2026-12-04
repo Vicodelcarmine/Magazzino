@@ -85,7 +85,22 @@ export function prepara(lettura, abbinamenti, articoli, fornitoreId) {
 // Una riga è decisa quando si sa cosa farne: saltarla, oppure caricarla con articolo e quantità.
 export function decisa(r) {
   if (r.azione === "salta") return true;
+  if (r.conteggio && r.dopoConteggio == null) return false; // contato quel giorno: prima o dopo l'arrivo? Lo dice chi carica.
   return r.azione === "carica" && r.leggibile && !!r.articolo_id && Number(r.quantita) > 0;
+}
+
+// Il carico di una fattura vale da mezzogiorno del suo giorno. Se quel giorno, più tardi, l'articolo è stato contato,
+// non si può sapere da soli se la merce era già dentro il conteggio (consegna del mattino) o è arrivata dopo
+// (spesa fatta la sera): si restituisce l'ultimo conteggio { quando, quantita } perché lo decida chi carica.
+export const mezzogiorno = (data) => new Date(data + "T12:00:00");
+export function conteggioDelGiorno(movimenti, articoloId, data) {
+  const da = mezzogiorno(data).getTime();
+  const fine = new Date(data + "T23:59:59.999").getTime();
+  const annullati = new Set((movimenti || []).filter((m) => m.tipo === "annullamento").map((m) => m.annulla_id));
+  const trovati = (movimenti || []).filter((m) => m.tipo === "conteggio" && m.articolo_id === articoloId && !annullati.has(m.id))
+    .map((m) => ({ quando: m.avvenuto_il, quantita: Number(m.quantita), t: Date.parse(m.avvenuto_il) }))
+    .filter((m) => m.t > da && m.t <= fine).sort((a, b) => b.t - a.t);
+  return trovati.length ? { quando: trovati[0].quando, quantita: trovati[0].quantita } : null;
 }
 
 export function riepilogo(righe) {
@@ -111,7 +126,9 @@ export function componi(c, righe, abbinamenti, giaFatte) {
   const perCodice = indice(abbinamenti, c.fornitoreId);
   const fatte = giaFatte || new Set();
   const qui = { ristorante_id: c.ristoranteId };
-  const quando = new Date(c.data + "T12:00:00").toISOString(); // mezzogiorno del giorno della fattura
+  const quando = mezzogiorno(c.data).toISOString(); // mezzogiorno del giorno della fattura
+  // «È arrivata dopo che avevo contato»: il carico va un minuto dopo quel conteggio, così non viene cancellato.
+  const quandoDi = (r) => (r.conteggio && r.dopoConteggio === true ? new Date(Date.parse(r.conteggio.quando) + 60000).toISOString() : quando);
   const movimenti = [], prezzi = [], nuovi = [], cambi = [];
 
   function ricorda(r, voluto) {
@@ -147,7 +164,7 @@ export function componi(c, righe, abbinamenti, giaFatte) {
     const unitario = arrotonda(Math.max(0, Number(r.importo)) / quantita, 6);
     const mov = Object.assign({
       id: c.nuovoId(), tipo: "carico", articolo_id: r.articolo_id, quantita: quantita, importo_unitario: unitario,
-      fornitore_id: c.fornitoreId, qta_confezione: contenuto, acquisto_diretto: false, avvenuto_il: quando,
+      fornitore_id: c.fornitoreId, qta_confezione: contenuto, acquisto_diretto: false, avvenuto_il: quandoDi(r),
       origine: "fattura", riferimento: rif, autore_id: c.autoreId,
       nota: (r.descrizione + " — fattura " + (c.fornitoreNome || "") + " " + c.numero).trim(),
     }, qui);

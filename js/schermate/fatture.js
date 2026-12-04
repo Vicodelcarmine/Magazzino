@@ -270,7 +270,9 @@ export async function rivedi(ctx) {
   const articoli = tuttiGliArticoli.filter((a) => a.attivo !== false && !a.prodotto_in_cucina);
   // L'ordine che aspettava questa fattura (se c'è) e i prezzi pagati finora: per il confronto qui sotto.
   const ordine = regoleOrdini.ordinePerFattura(await ctx.dati.ordini(), b.testata.fornitore_id, b.testata.data);
-  const prezzi = (await ctx.dati.perIConti(ctx.ristorante)).prezzi;
+  const perConti = await ctx.dati.perIConti(ctx.ristorante);
+  const prezzi = perConti.prezzi;
+  const movimenti = perConti.movimenti || [];
   const riquadroConfronto = h("div", { class: "confronto" });
   const perId = new Map(articoli.map((a) => [a.id, a]));
   const abbinamenti = carico.indice(await ctx.dati.abbinamenti(), b.testata.fornitore_id);
@@ -330,6 +332,10 @@ export async function rivedi(ctx) {
       return;
     }
     const articolo = r.articolo_id ? perId.get(r.articolo_id) : null;
+    // Contato quello stesso giorno, dopo mezzogiorno? Allora va chiesto (vedi la domanda più sotto).
+    const contato = carico.conteggioDelGiorno(movimenti, r.articolo_id, b.testata.data);
+    if (!contato || !r.conteggio || r.conteggio.quando !== contato.quando) r.dopoConteggio = null;
+    r.conteggio = contato;
     const pronta = carico.decisa(r);
     li.className = "riga tipo-articolo" + (pronta ? "" : " allarme");
     const salti = h("span", { class: "dose" },
@@ -386,12 +392,19 @@ export async function rivedi(ctx) {
       proposta: "letto dalla descrizione: controlla che sia giusto, poi lo ricordo", "": r.pesoVariabile ? "la fattura dà il peso, l'articolo si conta a " + articolo.udm + ": scrivi quanti ne sono arrivati"
         : "scrivi quanta merce entra: poi lo ricordo" }[r.fonte];
     aggiornaPrezzo();
+    // Contato quello stesso giorno, dopo mezzogiorno: la merce era già dentro quel conteggio o è arrivata dopo?
+    const scelta = (valore, testo) => h("button", { type: "button", class: r.dopoConteggio === valore ? "primario" : "",
+      "aria-pressed": String(r.dopoConteggio === valore), onclick: () => { r.dopoConteggio = valore; ridisegna(); } }, testo);
+    const domanda = contato ? h("div", { class: "nota" + (r.dopoConteggio == null ? " avviso" : "") },
+      "Quel giorno alle " + new Date(contato.quando).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })
+        + " hai contato " + qta(contato.quantita) + " " + articolo.udm + ". Questa merce era già dentro quel conteggio?",
+      h("div", { class: "azioni" }, scelta(false, "Sì, l'avevo già contata"), scelta(true, "No, è arrivata dopo"))) : null;
     li.replaceChildren(...testa,
       h("span", { class: "scelto" }, h("span", { class: "riga-distinta tipo-" + tipoDi(articolo) }, etichettaArticolo(articolo)),
         h("button", { type: "button", class: "leggero", onclick: () => { r.articolo_id = null; r.quantita = null; r.fonte = ""; r.azione = "decidi"; ridisegna(); } }, "Cambia")),
       h("span", { class: "dose" }, "entrano", campo, h("strong", {}, articolo.udm), prezzo),
       spiega ? h("span", { class: "nota" + (r.fonte === "proposta" || r.fonte === "" ? " avviso" : "") }, spiega) : null,
-      salti);
+      domanda, salti);
   }
 
   const lista = h("ul", { class: "lista" }, b.righe.map((r) => { const li = h("li", {}); disegnaRiga(r, li); return li; }));
