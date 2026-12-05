@@ -400,6 +400,9 @@ details.tasto-scheda[open] > summary { margin-bottom: .7rem; }
 
 /* ---------- Tocco lungo: niente selezione del testo né menu del telefono (si usa col dito, spesso di fretta) ---------- */
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+/* Due tocchi svelti non devono ingrandire la pagina (su iPad capitava prendendo una comanda in fretta).
+   Resta l'ingrandimento con due dita, per chi ne ha bisogno. */
+html, body, button, a, label, summary, input, select, textarea, [role="button"] { touch-action: manipulation; }
 /* Dove si scrive, selezionare e incollare deve restare possibile. */
 input, textarea, select, [contenteditable], .selezionabile { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 a, img { -webkit-user-drag: none; }
