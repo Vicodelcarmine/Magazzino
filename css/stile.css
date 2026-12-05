@@ -550,18 +550,24 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto strong { font-size: 1.12rem; line-height: 1.2; overflow-wrap: anywhere; }
 .piatto-tasto:active { transform: scale(.97); }
 .piatto-tasto.manca { border-color: #ff5a4f; background: #3a1512; }
-/* Birre alla spina: un colore per tipo; la piccola è una velatura, la media è piena. */
-.piatto-tasto.spina { --spina: #f2c94c; border-color: var(--spina); border-width: 2px; background: color-mix(in srgb, var(--spina) 22%, transparent); }
-.piatto-tasto.spina.misura-media, .piatto-tasto.spina.misura-grande { background: color-mix(in srgb, var(--spina) 62%, #101a2e); }
-.piatto-tasto.spina.misura-media strong, .piatto-tasto.spina.misura-grande strong, .piatto-tasto.spina.misura-media .nota, .piatto-tasto.spina.misura-grande .nota { color: #fff; }
+/* Birre: un colore per tipo (lager oro, rossa ramata, IPA verde luppolo, blanche azzurra). Alla spina la piccola è
+   mezza piena e la media è piena; le bottiglie hanno solo il bordo e una velatura. Niente rosso acceso (è di «manca»)
+   e niente arancione (è di «preso»). */
+.piatto-tasto.spina, .piatto-tasto.bottiglia { --spina: #e9b824; border-color: var(--spina); border-width: 2px; }
 .piatto-tasto.spina-chiara { --spina: #e9b824; }
-.piatto-tasto.spina-rossa { --spina: #c0392b; }
-.piatto-tasto.spina-ipa { --spina: #e67e22; }
+.piatto-tasto.spina-rossa { --spina: #b9622f; }
+.piatto-tasto.spina-ipa { --spina: #84cc16; }
 .piatto-tasto.spina-blanche { --spina: #8fd3f4; }
+.piatto-tasto.bottiglia { background: color-mix(in srgb, var(--spina) 14%, transparent); }
+.piatto-tasto.spina.misura-piccola { background: color-mix(in srgb, var(--spina) 38%, #101a2e); }
+.piatto-tasto.spina.misura-media, .piatto-tasto.spina.misura-grande { background: color-mix(in srgb, var(--spina) 82%, #101a2e); }
+.piatto-tasto.spina.misura-media strong, .piatto-tasto.spina.misura-grande strong, .piatto-tasto.spina.misura-media .nota, .piatto-tasto.spina.misura-grande .nota { color: #0b1220; }
+.piatto-tasto.spina-rossa.misura-media strong, .piatto-tasto.spina-rossa.misura-grande strong { color: #fff; }
+.piatto-tasto.spina.misura-piccola strong { color: #fff; }
 /* Le spine a coppie: una riga per tipo, piccola a sinistra e media a destra, larghe quanto tutta la griglia. */
 .griglia-piatti .spine-coppie { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .3rem; }
 /* Se la birra manca resta il suo colore: lo dicono il bordo rosso e la scritta. */
-.piatto-tasto.spina.manca { border-color: #ff5a4f; }
+.piatto-tasto.spina.manca, .piatto-tasto.bottiglia.manca { border-color: #ff5a4f; }
 .piatto-tasto.spina .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
 /* Vini in bottiglia: paglierino i bianchi, bordeaux scuro i rossi (il rosso acceso resta solo per «manca»). */
 .piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: color-mix(in srgb, #e9dc8f 24%, transparent); }

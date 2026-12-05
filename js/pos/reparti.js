@@ -114,6 +114,19 @@ export function spina(p) {
   return { tipo: tipo, misura: m[2], ordine: TIPI_SPINA.indexOf(tipo) * 10 + MISURE_SPINA.indexOf(m[2]) };
 }
 // I piatti di un reparto nell'ordine in cui si mostrano: prima le spine (per tipo, poi piccola e media), poi il resto per nome.
+// Di che tipo è una birra, dal nome: vale per le spine e per le bottiglie. Quattro tipi, quattro colori.
+// Chi non dice niente nel nome è una lager (chiara): Beck's, Corona, Ichnusa, analcolica, senza glutine…
+export function birra(p) {
+  const s = spina(p);
+  if (s) return s.tipo;
+  const n = semplice(p && p.nome);
+  if (/\bipa\b|india pale|pale ale|apa\b/.test(n)) return "ipa";
+  if (/blanche|weiss|weizen|bianca|witbier/.test(n)) return "blanche";
+  if (/ross|\bred\b|ambrat|amber|doppio malto|bock|scura|stout/.test(n)) return "rossa";
+  return "chiara";
+}
+export const repartoDiBirre = (reparto) => /birr/.test(semplice(reparto));
+
 // Un vino è bianco o rosso? Dal nome: prima le parole chiare («bianco», «rosso»), poi i vitigni e le zone più comuni.
 // null = non si capisce (resta del colore normale). Serve solo dentro i reparti dei vini.
 const BIANCHI = /chardonn?ay|vermentino|falanghina|passerina|pecorino|prosecco|spumante|greco|fiano|pinot grigio|sauvignon|gewurz|ribolla|vernaccia|trebbiano|franciacorta|muller|soave|lugana|verdicchio|moscato|bollicin/;

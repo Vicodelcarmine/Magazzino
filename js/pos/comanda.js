@@ -219,7 +219,9 @@ export async function vistaConto(env) {
       const mancano = senzaMerce.get(p.id), sp = reparti.spina(p), quanti = presi.get(p.id) || 0;
       // Nel reparto dei vini le bottiglie hanno il colore del vino: paglierino i bianchi, bordeaux i rossi.
       const vn = !cerca && reparti.repartoDiVini(categoriaScelta) ? reparti.vino(p) : null;
-      return h("button", { type: "button", class: "piatto-tasto" + (vn ? " vino-" + vn : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+      // Nel reparto delle birre anche le bottiglie prendono il colore del loro tipo (più leggero di quello delle spine).
+      const br = !cerca && !sp && reparti.repartoDiBirre(categoriaScelta) ? reparti.birra(p) : null;
+      return h("button", { type: "button", class: "piatto-tasto" + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
       } }, h("strong", {}, p.nome), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
