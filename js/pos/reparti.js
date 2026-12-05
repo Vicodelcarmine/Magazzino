@@ -108,10 +108,13 @@ export function aggiunteInGruppi(aggiunte, gruppoDi) {
 // reparto, un colore per tipo e una sfumatura per misura (piccola più chiara, media piena), così si trovano a colpo.
 const TIPI_SPINA = ["chiara", "rossa", "ipa", "blanche"], MISURE_SPINA = ["piccola", "media", "grande"];
 export function spina(p) {
-  const m = /^(chiara|bionda|rossa|ipa|blanche|weiss)\s+(piccola|media|grande)\b/.exec(semplice(p && p.nome).trim());
-  if (!m) return null;
-  const tipo = m[1] === "bionda" ? "chiara" : m[1] === "weiss" ? "blanche" : m[1];
-  return { tipo: tipo, misura: m[2], ordine: TIPI_SPINA.indexOf(tipo) * 10 + MISURE_SPINA.indexOf(m[2]) };
+  const n = semplice(p && p.nome).trim();
+  // Una spina ha la misura nel nome («CHIARA MEDIA», «Poretti 9 Luppoli IPA (Piccola)») ed è una birra: la parola
+  // della misura da sola non basta, altrimenti anche una «frittura piccola» finirebbe fra le spine.
+  const m = /\b(piccola|media|grande)\b/.exec(n);
+  if (!m || !/birr|luppol|\bipa\b|blanche|weiss|lager|pils|spina|\b(chiara|bionda|rossa|scura)\b/.test(n)) return null;
+  const tipo = /\bipa\b|india pale/.test(n) ? "ipa" : /blanche|weiss|weizen/.test(n) ? "blanche" : /ross|\bred\b|ambrat/.test(n) ? "rossa" : "chiara";
+  return { tipo: tipo, misura: m[1], ordine: TIPI_SPINA.indexOf(tipo) * 10 + MISURE_SPINA.indexOf(m[1]) };
 }
 // I piatti di un reparto nell'ordine in cui si mostrano: prima le spine (per tipo, poi piccola e media), poi il resto per nome.
 // Di che tipo è una birra, dal nome: vale per le spine e per le bottiglie. Quattro tipi, quattro colori.

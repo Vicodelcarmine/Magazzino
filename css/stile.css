@@ -103,7 +103,7 @@ input::placeholder { color: var(--tenue); opacity: .8; }
 button:hover:not(:disabled), .pulsante:hover { border-color: var(--testo); }
 button, .pulsante { cursor: pointer; text-decoration: none; display: inline-block; font-weight: 600; }
 button.primario, .pulsante.primario { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
-button.leggero { border-color: color-mix(in srgb, var(--accento) 55%, transparent); background: transparent; color: var(--accento); padding: .4rem .7rem; }
+button.leggero { border-color: var(--accento); background: transparent; color: var(--accento); padding: .4rem .7rem; }
 button:disabled { opacity: .55; cursor: default; }
 input, select { width: 100%; }
 input[type="checkbox"] { width: 1.3rem; height: 1.3rem; min-height: 0; vertical-align: -3px; accent-color: var(--accento); }
@@ -197,9 +197,9 @@ button.filtro.attivo { background: var(--c, var(--c-articolo)); color: var(--sop
 
 /* Stile scuro: anche le voci del menu sono tasti, col loro contorno. */
 nav a { border: 2px solid var(--bordo); }
-nav a.voce-articoli { border-color: color-mix(in srgb, var(--c-articolo) 55%, transparent); }
-nav a.voce-preparazioni { border-color: color-mix(in srgb, var(--c-preparazione) 55%, transparent); }
-nav a.voce-piatti { border-color: color-mix(in srgb, var(--c-piatto) 55%, transparent); }
+nav a.voce-articoli { border-color: var(--c-articolo); }
+nav a.voce-preparazioni { border-color: var(--c-preparazione); }
+nav a.voce-piatti { border-color: var(--c-piatto); }
 nav a.voce-fornitori { border-color: var(--bordo-tasto); }
 nav a.voce-fornitori.qui { background: var(--testo); color: var(--sopra-pieno); }
 
@@ -471,7 +471,7 @@ h4.portata.turno-1 { color: var(--turno-1); } h4.portata.turno-2 { color: var(--
 button.primario.turno-2 { background: var(--turno-2); border-color: var(--turno-2); color: var(--sopra-pieno); }
 button.primario.turno-3 { background: var(--turno-3); border-color: var(--turno-3); color: var(--sopra-pieno); }
 .conto-cifre { margin-top: 1rem; }
-button.voce-tasto { width: 100%; align-items: center; text-align: left; border-radius: 0; border: 0; border-bottom: 1px solid var(--bordo); background: color-mix(in srgb, var(--accento) 12%, transparent); color: inherit; font: inherit; min-height: 3rem; }
+button.voce-tasto { width: 100%; align-items: center; text-align: left; border-radius: 0; border: 0; border-bottom: 1px solid var(--bordo); background: rgba(255, 255, 255, .06); color: inherit; font: inherit; min-height: 3rem; }
 button.voce-tasto .nota { color: var(--accento); }
 .voce.totale { font-size: 1.2rem; border-top: 2px solid var(--bordo-tasto); }
 .voce.totale strong { font-size: 1.35rem; }
@@ -529,10 +529,10 @@ button.grande { width: 100%; min-height: 3.4rem; font-size: 1.15rem; font-weight
 nav.categorie { display: flex; gap: .4rem; overflow-x: auto; margin: 0; padding-bottom: .2rem; }
 nav.categorie button { white-space: nowrap; flex: 0 0 auto; }
 /* I reparti in cassa: tasti grandi col disegnino e un colore loro. */
-nav.categorie .reparto-tasto { --tinta: #94a3b8; display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 5.8rem; min-height: 5rem; padding: .45rem .6rem;
-  border: 2px solid var(--tinta); border-radius: 14px; background: color-mix(in srgb, var(--tinta) 14%, transparent); font-weight: 700; font-size: .92rem; line-height: 1.15; white-space: normal; text-align: center; }
+nav.categorie .reparto-tasto { --tinta: #94a3b8; --tinta-rgb: 148,163,184; display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 5.8rem; min-height: 5rem; padding: .45rem .6rem;
+  border: 2px solid var(--tinta); border-radius: 14px; background: rgba(var(--tinta-rgb), 0.14); font-weight: 700; font-size: .92rem; line-height: 1.15; white-space: normal; text-align: center; }
 nav.categorie .reparto-tasto .icona { font-size: 2rem; line-height: 1; }
-nav.categorie .reparto-tasto.qui { background: var(--tinta); color: #0b1220; box-shadow: 0 0 0 3px color-mix(in srgb, var(--tinta) 45%, transparent); }
+nav.categorie .reparto-tasto.qui { background: var(--tinta); color: #0b1220; box-shadow: 0 0 0 3px rgba(var(--tinta-rgb), 0.45); }
 /* Su ogni schermo i reparti stanno su UNA riga che scorre di lato: così sotto resta tutto lo spazio per i piatti. */
 nav.categorie { scroll-snap-type: x proximity; scrollbar-width: thin; }
 nav.categorie .reparto-tasto { scroll-snap-align: start; }
@@ -553,14 +553,14 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 /* Birre: un colore per tipo (lager oro, rossa ramata, IPA verde luppolo, blanche azzurra). Alla spina la piccola è
    mezza piena e la media è piena; le bottiglie hanno solo il bordo e una velatura. Niente rosso acceso (è di «manca»)
    e niente arancione (è di «preso»). */
-.piatto-tasto.spina, .piatto-tasto.bottiglia { --spina: #e9b824; border-color: var(--spina); border-width: 2px; }
-.piatto-tasto.spina-chiara { --spina: #e9b824; }
-.piatto-tasto.spina-rossa { --spina: #b9622f; }
-.piatto-tasto.spina-ipa { --spina: #84cc16; }
-.piatto-tasto.spina-blanche { --spina: #8fd3f4; }
-.piatto-tasto.bottiglia { background: color-mix(in srgb, var(--spina) 14%, transparent); }
-.piatto-tasto.spina.misura-piccola { background: color-mix(in srgb, var(--spina) 38%, #101a2e); }
-.piatto-tasto.spina.misura-media, .piatto-tasto.spina.misura-grande { background: color-mix(in srgb, var(--spina) 82%, #101a2e); }
+.piatto-tasto.spina, .piatto-tasto.bottiglia { --spina: #e9b824; --spina-rgb: 233,184,36; border-color: var(--spina); border-width: 2px; }
+.piatto-tasto.spina-chiara { --spina: #e9b824; --spina-rgb: 233,184,36; }
+.piatto-tasto.spina-rossa { --spina: #b9622f; --spina-rgb: 185,98,47; }
+.piatto-tasto.spina-ipa { --spina: #84cc16; --spina-rgb: 132,204,22; }
+.piatto-tasto.spina-blanche { --spina: #8fd3f4; --spina-rgb: 143,211,244; }
+.piatto-tasto.bottiglia { background: rgba(var(--spina-rgb), 0.14); }
+.piatto-tasto.spina.misura-piccola { background: rgba(var(--spina-rgb), 0.38); }
+.piatto-tasto.spina.misura-media, .piatto-tasto.spina.misura-grande { background: rgba(var(--spina-rgb), 0.82); }
 .piatto-tasto.spina.misura-media strong, .piatto-tasto.spina.misura-grande strong, .piatto-tasto.spina.misura-media .nota, .piatto-tasto.spina.misura-grande .nota { color: #0b1220; }
 .piatto-tasto.spina-rossa.misura-media strong, .piatto-tasto.spina-rossa.misura-grande strong { color: #fff; }
 .piatto-tasto.spina.misura-piccola strong { color: #fff; }
@@ -570,8 +570,8 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.spina.manca, .piatto-tasto.bottiglia.manca { border-color: #ff5a4f; }
 .piatto-tasto.spina .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
 /* Vini in bottiglia: paglierino i bianchi, bordeaux scuro i rossi (il rosso acceso resta solo per «manca»). */
-.piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: color-mix(in srgb, #e9dc8f 24%, transparent); }
-.piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: color-mix(in srgb, #63302f 70%, #101a2e); }
+.piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: rgba(233,220,143, 0.24); }
+.piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: rgba(99,48,47, 0.7); }
 .piatto-tasto.vino-bianco.manca, .piatto-tasto.vino-rosso.manca { border-color: #ff5a4f; }
 /* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
 .piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
@@ -586,16 +586,16 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .foglio h4 { margin: .9rem 0 .35rem; }
 @media (min-width: 700px) { .foglio.largo { max-width: min(62rem, 94vw); max-height: 88vh; } }
 /* Le aggiunte: riquadri tutti uguali, in quattro gruppi col loro colore. Quella scelta è piena, con la spunta. */
-.gruppo-aggiunte { --gruppo: #93c5fd; margin-top: .7rem; }
-.gruppo-aggiunte.gruppo-latticini { --gruppo: #fde68a; }
-.gruppo-aggiunte.gruppo-carne { --gruppo: #c08457; }   /* marrone: il rosso è solo per ciò che manca */
-.gruppo-aggiunte.gruppo-verdure { --gruppo: #4ade80; }
-.gruppo-aggiunte.gruppo-altro { --gruppo: #93c5fd; }
+.gruppo-aggiunte { --gruppo: #93c5fd; --gruppo-rgb: 147,197,253; margin-top: .7rem; }
+.gruppo-aggiunte.gruppo-latticini { --gruppo: #fde68a; --gruppo-rgb: 253,230,138; }
+.gruppo-aggiunte.gruppo-carne { --gruppo: #c08457; --gruppo-rgb: 192,132,87; }   /* marrone: il rosso è solo per ciò che manca */
+.gruppo-aggiunte.gruppo-verdure { --gruppo: #4ade80; --gruppo-rgb: 74,222,128; }
+.gruppo-aggiunte.gruppo-altro { --gruppo: #93c5fd; --gruppo-rgb: 147,197,253; }
 .gruppo-aggiunte .titolo-gruppo { margin: 0 0 .35rem; font-weight: 800; color: var(--gruppo); }
 .griglia-aggiunte { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: .45rem; }
-.tasto-aggiunta { min-height: 3.4rem; padding: .4rem .5rem; border-radius: 12px; border: 2px solid var(--gruppo); background: color-mix(in srgb, var(--gruppo) 16%, transparent);
+.tasto-aggiunta { min-height: 3.4rem; padding: .4rem .5rem; border-radius: 12px; border: 2px solid var(--gruppo); background: rgba(var(--gruppo-rgb), 0.16);
   font-weight: 700; font-size: .95rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
-.tasto-aggiunta.messa { background: var(--gruppo); color: #0b1220; box-shadow: 0 0 0 3px color-mix(in srgb, var(--gruppo) 45%, transparent); }
+.tasto-aggiunta.messa { background: var(--gruppo); color: #0b1220; box-shadow: 0 0 0 3px rgba(var(--gruppo-rgb), 0.45); }
 .tasto-aggiunta { display: grid; align-content: center; justify-items: center; gap: .15rem; }
 .tasto-aggiunta.manca { border-color: #ff5a4f; background: #3a1512; }
 .tasto-aggiunta .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .35rem; font-size: .75rem; font-weight: 800; text-transform: uppercase; }

@@ -238,7 +238,8 @@ export async function vistaConto(env) {
       ...lista.filter((p) => !inCoppia.has(p)).map(tasto)].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => {
       const a = reparti.aspetto(k);
-      return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), style: "--tinta: " + a.colore, "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",
+      return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), // il colore anche come terna «r,g,b»: serve per le velature sui dispositivi che non conoscono color-mix (iPad con iPadOS 15)
+        style: "--tinta: " + a.colore + "; --tinta-rgb: " + [1, 3, 5].map((i) => parseInt(a.colore.slice(i, i + 2), 16)).join(","), "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",
         onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, h("span", { class: "icona", "aria-hidden": "true" }, a.icona), h("span", {}, k));
     }));
   }
