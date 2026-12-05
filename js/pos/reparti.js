@@ -151,7 +151,8 @@ export function inOrdine(piatti, reparto) {
     const x = spina(a), y = spina(b);
     if (x && y) return x.ordine - y.ordine;
     if (x || y) return x ? -1 : 1;
-    return (vini ? posto(a) - posto(b) : 0) || String(a.nome).localeCompare(String(b.nome), "it");
+    // per nome come si legge in cassa (quello corto, se c'è): è l'ordine in cui lo si cerca con gli occhi
+    return (vini ? posto(a) - posto(b) : 0) || nomeCassa(a).localeCompare(nomeCassa(b), "it", { sensitivity: "base" });
   });
 }
 // Le spine di un elenco, a righe di due: [piccola, media] per ogni tipo, nell'ordine dei tipi. Una misura che non

@@ -573,13 +573,14 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: rgba(233,220,143, 0.24); }
 .piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: rgba(99,48,47, 0.7); }
 .piatto-tasto.vino-bianco.manca, .piatto-tasto.vino-rosso.manca { border-color: #ff5a4f; }
-/* Il resto del menu: azzurro mare i piatti di pesce, stellina e bordo viola le specialità. */
-.piatto-tasto.pesce { border-color: #22b8cf; border-width: 2px; background: rgba(34,184,207, 0.2); }
-.piatto-tasto.speciale { border-color: #a78bfa; border-width: 2px; }
-.piatto-tasto.speciale:not(.pesce) { background: rgba(167,139,250, 0.18); }
-.piatto-tasto .stella { color: #c4b5fd; }
-.piatto-tasto.pesce.manca, .piatto-tasto.speciale.manca { border-color: #ff5a4f; background: #3a1512; }
+/* Il resto del menu: i piatti di pesce sono PIENI, azzurro mare, e stanno in un blocco loro sotto quelli di terra.
+   Le specialità non hanno un colore: solo la stellina, dentro il blocco a cui appartengono. */
+.piatto-tasto.pesce { background: #0b84a8; border-color: #7dd3fc; border-width: 2px; }
+.piatto-tasto.pesce strong, .piatto-tasto.pesce .nota { color: #fff; }
+.piatto-tasto .stella { color: #fde047; }
+.piatto-tasto.pesce.manca { border-color: #ff5a4f; background: #3a1512; }
 .piatto-tasto.preso .stella { color: #1a0f04; }
+.griglia-piatti .separa-pesce { grid-column: 1 / -1; margin: .5rem 0 .1rem; padding-bottom: .15rem; font-weight: 800; color: #7dd3fc; border-bottom: 2px solid #0b84a8; }
 /* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
 .piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
 .piatto-tasto.preso strong, .piatto-tasto.preso .nota, .piatto-tasto.spina.preso strong { color: #1a0f04; }

@@ -239,7 +239,14 @@ export async function vistaConto(env) {
     const inCoppia = new Set(coppie.reduce((tutti, r) => tutti.concat(r.filter(Boolean)), []));
     zonaPiatti.replaceChildren(...(lista.length ? [
       coppie.length ? h("div", { class: "spine-coppie" }, coppie.map((r) => r.map((p) => (p ? tasto(p) : h("span", { "aria-hidden": "true" }))))) : null,
-      ...lista.filter((p) => !inCoppia.has(p)).map(tasto)].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
+      // Il resto in due blocchi staccati: prima i piatti di terra, poi quelli di pesce sotto la loro riga. Dentro ogni
+      // blocco l'ordine resta per nome; le specialità stanno nel blocco a cui appartengono, con la loro stellina.
+      ...(() => {
+        const altri = lista.filter((p) => !inCoppia.has(p));
+        const vale = !cerca && !reparti.repartoDiVini(categoriaScelta) && !reparti.repartoDiBirre(categoriaScelta);
+        const mare = vale ? altri.filter((p) => diPesce.has(p.id)) : [], terra = vale ? altri.filter((p) => !diPesce.has(p.id)) : altri;
+        return terra.map(tasto).concat(mare.length && terra.length ? [h("p", { class: "separa-pesce" }, h("span", { "aria-hidden": "true" }, "🐟 "), "Pesce")] : [], mare.map(tasto));
+      })()].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => {
       const a = reparti.aspetto(k);
       return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), // il colore anche come terna «r,g,b»: serve per le velature sui dispositivi che non conoscono color-mix (iPad con iPadOS 15)
