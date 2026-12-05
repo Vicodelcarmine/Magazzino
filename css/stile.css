@@ -563,6 +563,10 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 /* Se la birra manca resta il suo colore: lo dicono il bordo rosso e la scritta. */
 .piatto-tasto.spina.manca { border-color: #ff5a4f; }
 .piatto-tasto.spina .manca-cosa { color: #fff; background: #b3261e; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
+/* Vini in bottiglia: paglierino i bianchi, bordeaux scuro i rossi (il rosso acceso resta solo per «manca»). */
+.piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: color-mix(in srgb, #e9dc8f 24%, transparent); }
+.piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: color-mix(in srgb, #63302f 70%, #101a2e); }
+.piatto-tasto.vino-bianco.manca, .piatto-tasto.vino-rosso.manca { border-color: #ff5a4f; }
 /* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
 .piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
 .piatto-tasto.preso strong, .piatto-tasto.preso .nota, .piatto-tasto.spina.preso strong { color: #1a0f04; }

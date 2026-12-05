@@ -6,12 +6,19 @@
 export const NASCOSTO = "Non in cassa";
 // L'ordine in cui compaiono in cassa: prima da mangiare, poi da bere. Un reparto che non è qui va in fondo, per nome.
 export const REPARTI = ["Antipasti", "Primi", "Secondi", "Pizze", "Contorni e insalate", "Dessert",
-  "Analcolici", "Birre", "Vini", "Aperitivi e cocktail", "Caffè e amari"];
+  "Bevande", "Birre", "Vini", "Aperitivi e cocktail", "Caffè e amari"];
 
 const vero = (x) => x === true || x === 1;
 const semplice = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-export function repartoDi(p) { return String((p && p.reparto_cassa) || "").trim() || (p && p.categoria) || "Senza categoria"; }
+// Nomi diversi per lo stesso reparto finiscono insieme: quelli usati dalle prime versioni («Caffetteria», «Amari e
+// liquori», «Analcolici») e le categorie del magazzino che in cassa stanno con un altro gruppo («Contorni», «Insalate»).
+// Così in cassa non compaiono mai due reparti per la stessa cosa, anche se un piatto nuovo non è stato ancora sistemato.
+const STESSO = { "caffetteria": "Caffè e amari", "amari e liquori": "Caffè e amari", "liquori": "Caffè e amari", "amari": "Caffè e amari", "caffe e amari": "Caffè e amari",
+  "contorni": "Contorni e insalate", "insalate": "Contorni e insalate", "contorni e insalate": "Contorni e insalate",
+  "analcolici": "Bevande", "bevande analcoliche": "Bevande", "bibite": "Bevande", "bevande": "Bevande", "pizza": "Pizze" };
+export function canonico(nome) { const n = String(nome || "").replace(/\s+/g, " ").trim(); return STESSO[semplice(n)] || n; }
+export function repartoDi(p) { return canonico(String((p && p.reparto_cassa) || "").trim() || (p && p.categoria) || "") || "Senza categoria"; }
 export const inCassa = (p) => repartoDi(p) !== NASCOSTO;
 // I reparti da mostrare per questi piatti, nell'ordine della cassa.
 export function elenco(piatti) {
@@ -26,15 +33,17 @@ const REGOLE_BERE = [
   ["Birre", /birr|\bipa\b|blanche|weiss|icnusa|ichnusa|corona|poretti|tennent|beck|peroni|moretti|heineken|menabrea|^(chiara|rossa|bionda|scura) (piccola|media|grande)/],
   ["Caffè e amari", /caff|\borzo\b|decaffeinato|cappuccino|ginseng|tisana|camomilla/],
   ["Caffè e amari", /amar[oi]|grappa|limoncello|sambuca|\brum\b|brancamenta|whisk|jeger|jager|unicum|fernet|montenegro|cynar|liquor|vodka|\bgin\b|cognac|brandy/],
+  // il vino sfuso (calice, mezzo, litro) è ciò che si serve di più: sta con le bevande, non con le bottiglie
+  ["Bevande", /(calice|1\/2|mezzo|\b1 ?l\b|litro|sfus|della casa|caraffa|quartino).*(vin|bianc|ross|prosecc)|(vin|bianc|ross|prosecc).*(calice|1\/2|mezzo|\b1 ?l\b|litro|sfus|della casa|caraffa|quartino)/],
   ["Vini", /vin[oi]|calice|prosecco|spumante|chianti|chardonnay|chardonay|brunello|montepulciano|passerina|pecorino|vermentino|falanghina|morellino|aglianico|montalcino|franciacorta|lambrusco/],
-  ["Analcolici", /acqua|coca|fanta|sprite|\bthe\b|\bte\b|succo|lemon|aranciat|chinotto|gassosa|cedrata|analcolic/],
+  ["Bevande", /acqua|coca|fanta|sprite|\bthe\b|\bte\b|succo|lemon|aranciat|chinotto|gassosa|cedrata|analcolic/],
 ];
 // Il reparto che si propone per un piatto, guardando categoria e nome. Vuoto = nessuna proposta: resta la categoria.
 // È solo un punto di partenza: il titolare lo corregge dalla pagina Reparti.
 export function proposto(p) {
   const nome = semplice(p.nome), cat = semplice(p.categoria);
   if (vero(p.aggiunta)) return "";
-  if (vero(p.senza_merce) || cat === "senza merce") return /acqua/.test(nome) ? "Analcolici" : NASCOSTO;
+  if (vero(p.senza_merce) || cat === "senza merce") return /acqua/.test(nome) ? "Bevande" : NASCOSTO;
   if (/pizz/.test(cat)) return "Pizze";
   if (/insalat|contorn/.test(cat)) return "Contorni e insalate";
   for (const r of ["Antipasti", "Primi", "Secondi", "Dessert"]) if (cat.startsWith(semplice(r).slice(0, 6))) return r;
@@ -42,12 +51,16 @@ export function proposto(p) {
   if (!DA_BERE.test(cat)) return "";
   if (/birr/.test(nome)) return "Birre";               // anche analcolica e senza glutine: tutte le birre insieme
   for (const [reparto, regola] of REGOLE_BERE) if (regola.test(nome)) return reparto;
-  if (/analcolic|bibit|drink/.test(cat)) return "Analcolici";
+  if (/analcolic|bibit|drink/.test(cat)) return "Bevande";
   if (/birr/.test(cat)) return "Birre";
   if (/liquor/.test(cat)) return "Caffè e amari";
   return "";
 }
 // Per la pagina Reparti: a quali piatti la proposta cambierebbe qualcosa. soloVuoti = non toccare quelli già scelti a mano.
+// soloVuoti = vero: solo i piatti senza reparto. falso: tutti quelli che la proposta metterebbe altrove.
+// spostati(piatti) = quelli che un reparto ce l'hanno già, ma secondo le regole di oggi starebbero in un altro
+// (per esempio il vino sfuso, che prima andava coi vini e ora con le bevande): si mostrano prima di spostarli.
+export function spostati(piatti) { return daProporre(piatti, false).filter((x) => String(x.piatto.reparto_cassa || "").trim()); }
 export function daProporre(piatti, soloVuoti) {
   return (piatti || []).filter((p) => p.stato !== "archiviato" && !vero(p.aggiunta))
     .map((p) => ({ piatto: p, reparto: proposto(p) }))
@@ -101,12 +114,28 @@ export function spina(p) {
   return { tipo: tipo, misura: m[2], ordine: TIPI_SPINA.indexOf(tipo) * 10 + MISURE_SPINA.indexOf(m[2]) };
 }
 // I piatti di un reparto nell'ordine in cui si mostrano: prima le spine (per tipo, poi piccola e media), poi il resto per nome.
-export function inOrdine(piatti) {
+// Un vino è bianco o rosso? Dal nome: prima le parole chiare («bianco», «rosso»), poi i vitigni e le zone più comuni.
+// null = non si capisce (resta del colore normale). Serve solo dentro i reparti dei vini.
+const BIANCHI = /chardonn?ay|vermentino|falanghina|passerina|pecorino|prosecco|spumante|greco|fiano|pinot grigio|sauvignon|gewurz|ribolla|vernaccia|trebbiano|franciacorta|muller|soave|lugana|verdicchio|moscato|bollicin/;
+const ROSSI = /chianti|brunello|montepulciano|morellino|aglianico|montalcino|nero d.avola|primitivo|barolo|barbera|sangiovese|merlot|cabernet|syrah|nebbiolo|bolgheri|lambrusco|amarone|valpolicella|negroamaro|dolcetto|pinot nero/;
+export function vino(p) {
+  const n = semplice(p && p.nome);
+  if (/bianc/.test(n)) return "bianco";
+  if (/ross/.test(n)) return "rosso";
+  if (BIANCHI.test(n)) return "bianco";
+  if (ROSSI.test(n)) return "rosso";
+  return null;
+}
+export const repartoDiVini = (reparto) => /vin[oi]/.test(semplice(reparto));
+// I piatti di un reparto nell'ordine in cui si mostrano. Di solito: prima le spine, poi il resto per nome.
+// Nel reparto dei vini: prima i bianchi, poi i rossi, poi gli altri, ognuno per nome.
+export function inOrdine(piatti, reparto) {
+  const vini = repartoDiVini(reparto), posto = (p) => { const v = vino(p); return v === "bianco" ? 0 : v === "rosso" ? 1 : 2; };
   return (piatti || []).slice().sort((a, b) => {
     const x = spina(a), y = spina(b);
     if (x && y) return x.ordine - y.ordine;
     if (x || y) return x ? -1 : 1;
-    return String(a.nome).localeCompare(String(b.nome), "it");
+    return (vini ? posto(a) - posto(b) : 0) || String(a.nome).localeCompare(String(b.nome), "it");
   });
 }
 // Le spine di un elenco, a righe di due: [piccola, media] per ogni tipo, nell'ordine dei tipi. Una misura che non

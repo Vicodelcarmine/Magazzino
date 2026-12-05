@@ -18,6 +18,7 @@ export async function pagina(ctx, ridisegna) {
   const errore = h("p", { class: "errore", role: "alert" }), lavoro = h("p", { class: "nota avviso", role: "status" });
   const scelti = piatti.filter((p) => String(p.reparto_cassa || "").trim());
   const proposte = regole.daProporre(piatti, true);
+  const altrove = regole.spostati(piatti);
   // Tutti i reparti fra cui scegliere: quelli previsti, quelli già in uso, e «non in cassa».
   const tutti = Array.from(new Set(regole.REPARTI.concat(regole.elenco(piatti)))).concat(regole.NASCOSTO);
   let occupato = false;
@@ -68,6 +69,11 @@ export async function pagina(ctx, ridisegna) {
       h("p", {}, h("strong", {}, proposte.length + (proposte.length === 1 ? " piatto può" : " piatti possono") + " essere messi a posto da soli"), ", guardando nome e categoria: vini con i vini, birre con le birre, acqua negli analcolici, insalate con i contorni, coperto e arrotondamenti fuori dalla cassa."),
       h("p", { class: "nota" }, "Non tocca quelli che hai già spostato a mano. Dopo puoi correggere ogni piatto uno per uno."),
       h("div", { class: "azioni" }, h("button", { type: "button", class: "primario", onclick: () => inBlocco(proposte, (n) => n + " piatti messi nei reparti. In cassa si vede alla prossima apertura.") }, "Metti a posto i " + proposte.length + " piatti"))) : null,
+    altrove.length ? h("details", { class: "tendina", open: "" },
+      h("summary", {}, h("strong", {}, altrove.length + (altrove.length === 1 ? " piatto starebbe" : " piatti starebbero") + " meglio in un altro reparto")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Sono già in un reparto, ma secondo le regole di oggi andrebbero altrove (per esempio il vino sfuso con le bevande). Guarda l'elenco: se va bene li sposto tutti; quelli che vuoi lasciare dove sono li rimetti a mano dopo."),
+      h("ul", { class: "lista", style: "padding: 0 .8rem" }, altrove.map((x) => h("li", { class: "riga" }, h("strong", {}, x.piatto.nome), h("span", { class: "nota" }, regole.repartoDi(x.piatto) + " → " + x.reparto)))),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "primario", onclick: () => inBlocco(altrove, (n) => n + " piatti spostati nel reparto nuovo.") }, "Sposta questi " + altrove.length))) : null,
     h("h3", {}, "In cassa oggi si vede così"),
     h("nav", { class: "secondario" }, reparti.map((r) => h("button", { type: "button", class: !cerca && r === aperto ? "qui primario" : "", onclick: () => { aperto = r; cerca = ""; campoCerca.value = ""; ridisegna(); } },
       r + " · " + piatti.filter((p) => regole.repartoDi(p) === r).length)),

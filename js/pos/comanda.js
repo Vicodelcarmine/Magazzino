@@ -210,14 +210,16 @@ export async function vistaConto(env) {
   }
 
   function disegnaPiatti() {
-    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta));
+    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta), categoriaScelta);
     // Quanti ce ne sono già nella comanda da inviare, per piatto: sul telefono la comanda è nascosta dietro la barra,
     // quindi è il tasto stesso a dire «preso» (pieno, arancione) e quanti.
     const presi = new Map();
     bozza.forEach((r) => presi.set(r.piatto_id, (presi.get(r.piatto_id) || 0) + r.qta));
     const tasto = (p) => {
       const mancano = senzaMerce.get(p.id), sp = reparti.spina(p), quanti = presi.get(p.id) || 0;
-      return h("button", { type: "button", class: "piatto-tasto" + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+      // Nel reparto dei vini le bottiglie hanno il colore del vino: paglierino i bianchi, bordeaux i rossi.
+      const vn = !cerca && reparti.repartoDiVini(categoriaScelta) ? reparti.vino(p) : null;
+      return h("button", { type: "button", class: "piatto-tasto" + (vn ? " vino-" + vn : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
       } }, h("strong", {}, p.nome), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
