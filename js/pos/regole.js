@@ -187,6 +187,14 @@ export function chiaveRiga(r) {
 export function staccaUna(bozza, riga) {
   return (bozza || []).map((r) => (r === riga ? Object.assign({}, r, { qta: r.qta - 1 }) : r)).filter((r) => r.qta > 0);
 }
+// Toglie UNA porzione di un piatto dalla comanda da inviare, toccando il suo riquadro: prima quella «liscia»
+// (senza modifiche), che è quella appena aggiunta col tocco; se non c'è, l'ultima riga messa di quel piatto.
+export function togliUnaDelPiatto(bozza, piattoId) {
+  const sue = (bozza || []).filter((r) => r.piatto_id === piattoId);
+  if (!sue.length) return bozza || [];
+  const liscia = sue.filter((r) => !(r.senza || []).length && !(r.aggiunte || []).length && !r.baby && !r.nota).pop();
+  return staccaUna(bozza, liscia || sue[sue.length - 1]);
+}
 // La bozza divisa per portata, nell'ordine in cui le righe sono state messe.
 export function perPortata(bozza) {
   return PORTATE.map((n) => ({ portata: n, nome: NOME_PORTATA[n], righe: (bozza || []).filter((r) => (r.uscita || 1) === n) })).filter((g) => g.righe.length);

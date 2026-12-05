@@ -228,7 +228,14 @@ export async function vistaConto(env) {
       return h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
-      } }, h("strong", {}, stella ? h("span", { class: "stella", "aria-label": "specialità" }, "★ ") : null, reparti.nomeCassa(p)), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
+      } },
+        // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
+        // nella comanda): il resto del riquadro continua ad aggiungere. Sta dentro il nome, a destra, e il testo gli
+        // gira intorno: così il nome non si stringe più del necessario.
+        h("strong", {}, quanti ? h("span", { class: "quanti", role: "button", tabindex: "0", "aria-label": "Togline uno: ora " + quanti,
+          onclick: (ev) => { ev.stopPropagation(); ev.preventDefault(); cambiaBozza(regole.togliUnaDelPiatto(bozza, p.id)); } },
+          h("span", { class: "meno", "aria-hidden": "true" }, "−"), "×" + quanti) : null,
+          stella ? h("span", { class: "stella", "aria-label": "specialità" }, "★ ") : null, reparti.nomeCassa(p)),
         // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
         p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);

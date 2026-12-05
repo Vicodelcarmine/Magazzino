@@ -584,10 +584,15 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 /* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
 .piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
 .piatto-tasto.preso strong, .piatto-tasto.preso .nota, .piatto-tasto.spina.preso strong { color: #1a0f04; }
-.piatto-tasto.preso strong { padding-right: 2.2rem; }
+/* Accanto al bollino una parola lunga non si spezza a metà: scende sotto, intera. */
+.piatto-tasto.preso strong { display: block; overflow-wrap: normal; word-break: normal; }
+@media (max-width: 699px) { .piatto-tasto .quanti { min-width: 3.3rem; height: 2.2rem; padding: 0 .35rem; gap: .2rem; font-size: 1rem; }
+  .piatto-tasto .quanti .meno { width: 1.3rem; height: 1.3rem; font-size: 1.05rem; } }
 .piatto-tasto.preso .manca-cosa { color: #fff; background: #7f1d1d; border-radius: 6px; padding: 0 .3rem; justify-self: start; }
-.piatto-tasto .quanti { position: absolute; top: .3rem; right: .3rem; min-width: 1.9rem; height: 1.9rem; padding: 0 .35rem; display: grid; place-items: center;
-  border-radius: 99px; background: #fff; color: #9a3412; font-weight: 800; font-size: 1.05rem; border: 2px solid #f97316; }
+.piatto-tasto .quanti { float: right; margin: -.15rem -.2rem .2rem .45rem; min-width: 3.9rem; height: 2.4rem; padding: 0 .45rem; display: flex; align-items: center; justify-content: center; gap: .3rem;
+  border-radius: 99px; background: #fff; color: #9a3412; font-weight: 800; font-size: 1.1rem; line-height: 1; border: 2px solid #9a3412; cursor: pointer; touch-action: manipulation; }
+.piatto-tasto .quanti .meno { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #9a3412; color: #fff; font-size: 1.2rem; line-height: 1; }
+.piatto-tasto .quanti:active { transform: scale(.94); }
 .piatto-tasto .manca-cosa { color: #ff8a80; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; }
 .spia { border-radius: 99px; padding: .45rem .9rem; }
 .spia.accesa { background: var(--accento); border-color: var(--accento); color: var(--accento-testo); font-weight: 700; }
