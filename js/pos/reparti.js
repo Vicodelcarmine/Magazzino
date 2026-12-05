@@ -167,4 +167,22 @@ export function righeSpine(piatti) {
   });
   return out;
 }
+// ----- il nome corto dei piatti in cassa (vedi 0038_nome_cassa.sql) -----
+// In cassa e sulle comande di cucina si usa il nome corto, se c'è; altrimenti il nome del piatto.
+export function nomeCassa(p) { return String((p && p.nome_cassa) || "").replace(/\s+/g, " ").trim() || String((p && p.nome) || ""); }
+export function pulisciNome(testo) { return String(testo || "").replace(/\s+/g, " ").trim().slice(0, 40); }
+export const NOME_LUNGO = 22;   // oltre queste lettere il nome sul riquadro va su tre righe e sulla comanda a capo
+// Una proposta di nome corto: ciò che sta prima della virgola o della parentesi; se è ancora lungo, anche prima
+// di «con», «in», «su». È solo un punto di partenza: il titolare la corregge prima di salvare.
+export function nomeProposto(nome) {
+  let n = String(nome || "").split(/[,(]/)[0].replace(/\s+/g, " ").trim();
+  if (n.length > NOME_LUNGO + 4) { const m = /^(.{8,}?)\s+(con|in|su)\s+/i.exec(n); if (m) n = m[1].trim(); }
+  return n;
+}
+// I piatti il cui nome in cassa è lungo e non hanno ancora un nome corto, con la proposta accanto.
+export function nomiLunghi(piatti) {
+  return (piatti || []).filter((p) => p.stato !== "archiviato" && !vero(p.aggiunta) && inCassa(p) && !String(p.nome_cassa || "").trim() && String(p.nome || "").length > NOME_LUNGO)
+    .map((p) => ({ piatto: p, proposta: nomeProposto(p.nome) }))
+    .sort((a, b) => repartoDi(a.piatto).localeCompare(repartoDi(b.piatto), "it") || String(a.piatto.nome).localeCompare(String(b.piatto.nome), "it"));
+}
 export function pulisciReparto(testo) { return String(testo || "").replace(/\s+/g, " ").trim().slice(0, 40); }

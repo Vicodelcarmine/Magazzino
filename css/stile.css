@@ -547,7 +547,7 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
 /* un piatto a cui, secondo il magazzino, manca un ingrediente: rosso, ma si può ordinare lo stesso */
 .piatto-tasto { position: relative; }
-.piatto-tasto strong { font-size: 1.12rem; line-height: 1.2; overflow-wrap: anywhere; }
+.piatto-tasto strong { font-size: 1.12rem; line-height: 1.2; overflow-wrap: break-word; }
 .piatto-tasto:active { transform: scale(.97); }
 .piatto-tasto.manca { border-color: #ff5a4f; background: #3a1512; }
 /* Birre: un colore per tipo (lager oro, rossa ramata, IPA verde luppolo, blanche azzurra). Alla spina la piccola è
@@ -573,6 +573,13 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: rgba(233,220,143, 0.24); }
 .piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: rgba(99,48,47, 0.7); }
 .piatto-tasto.vino-bianco.manca, .piatto-tasto.vino-rosso.manca { border-color: #ff5a4f; }
+/* Il resto del menu: azzurro mare i piatti di pesce, stellina e bordo viola le specialità. */
+.piatto-tasto.pesce { border-color: #22b8cf; border-width: 2px; background: rgba(34,184,207, 0.2); }
+.piatto-tasto.speciale { border-color: #a78bfa; border-width: 2px; }
+.piatto-tasto.speciale:not(.pesce) { background: rgba(167,139,250, 0.18); }
+.piatto-tasto .stella { color: #c4b5fd; }
+.piatto-tasto.pesce.manca, .piatto-tasto.speciale.manca { border-color: #ff5a4f; background: #3a1512; }
+.piatto-tasto.preso .stella { color: #1a0f04; }
 /* Già nella comanda da inviare: pieno, arancione, col numero. Vince su ogni altro colore. */
 .piatto-tasto.preso, .piatto-tasto.spina.preso, .piatto-tasto.manca.preso { background: #f97316; border-color: #fdba74; border-width: 2px; box-shadow: 0 0 0 2px #f97316; }
 .piatto-tasto.preso strong, .piatto-tasto.preso .nota, .piatto-tasto.spina.preso strong { color: #1a0f04; }

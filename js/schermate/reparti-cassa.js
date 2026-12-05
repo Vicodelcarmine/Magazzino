@@ -19,6 +19,37 @@ export async function pagina(ctx, ridisegna) {
   const scelti = piatti.filter((p) => String(p.reparto_cassa || "").trim());
   const proposte = regole.daProporre(piatti, true);
   const altrove = regole.spostati(piatti);
+  // ----- i nomi corti per la cassa e le comande di cucina -----
+  const lunghi = regole.nomiLunghi(piatti);
+  const conCorto = piatti.filter((p) => String(p.nome_cassa || "").trim()).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
+  const campiNome = new Map();
+  const rigaNome = (p, valore) => {
+    const c = h("input", { type: "text", value: valore, maxlength: "40", autocomplete: "off", "aria-label": "Nome in cassa di " + p.nome });
+    campiNome.set(p.id, { piatto: p, campo: c, prima: String(p.nome_cassa || "").trim() });
+    return h("li", { class: "riga", style: "flex-wrap: wrap" }, h("span", { class: "nota", style: "flex: 1 1 100%" }, regole.repartoDi(p) + " · " + p.nome), c);
+  };
+  async function salvaNomi(soloQuesti) {
+    if (occupato) return;
+    errore.textContent = "";
+    const daFare = [];
+    campiNome.forEach((x) => {
+      if (soloQuesti && !soloQuesti.has(x.piatto.id)) return;
+      const nuovo = regole.pulisciNome(x.campo.value), giusto = nuovo === String(x.piatto.nome || "").trim() ? "" : nuovo;   // uguale al nome vero = nessun nome corto
+      if (giusto !== x.prima) daFare.push({ piatto: x.piatto, nome: giusto });
+    });
+    if (!daFare.length) { errore.textContent = "Non c'è niente di cambiato da salvare."; return; }
+    // Due piatti con lo stesso nome corto in cucina non si distinguono: meglio accorgersene qui.
+    const usati = new Map();
+    piatti.forEach((p) => { const cambio = daFare.find((d) => d.piatto.id === p.id); const n = (cambio ? cambio.nome : String(p.nome_cassa || "").trim()) || p.nome; const k = n.toLocaleLowerCase("it"); usati.set(k, (usati.get(k) || []).concat(p.nome)); });
+    const doppi = daFare.filter((d) => d.nome && usati.get(d.nome.toLocaleLowerCase("it")).length > 1);
+    if (doppi.length) { errore.textContent = "«" + doppi[0].nome + "» sarebbe il nome di più piatti (" + usati.get(doppi[0].nome.toLocaleLowerCase("it")).join(" / ") + "): in cucina non si distinguerebbero. Cambiane uno."; return; }
+    occupato = true;
+    try {
+      let n = 0;
+      for (const d of daFare) { await ctx.dati.salvaNomeCassa(d.piatto.id, d.nome); n += 1; lavoro.textContent = n + " di " + daFare.length + "…"; }
+      fattoOra = n + (n === 1 ? " nome salvato" : " nomi salvati") + ". In cassa e sulle comande si vede alla prossima apertura."; ridisegna();
+    } catch (e) { lavoro.textContent = ""; errore.textContent = (e.message || "Non riuscito.") + " Quelli già fatti restano: riprova per gli altri."; occupato = false; }
+  }
   // Tutti i reparti fra cui scegliere: quelli previsti, quelli già in uso, e «non in cassa».
   const tutti = Array.from(new Set(regole.REPARTI.concat(regole.elenco(piatti)))).concat(regole.NASCOSTO);
   let occupato = false;
@@ -74,6 +105,18 @@ export async function pagina(ctx, ridisegna) {
       h("p", { class: "nota", style: "padding: 0 .8rem" }, "Sono già in un reparto, ma secondo le regole di oggi andrebbero altrove (per esempio il vino sfuso con le bevande). Guarda l'elenco: se va bene li sposto tutti; quelli che vuoi lasciare dove sono li rimetti a mano dopo."),
       h("ul", { class: "lista", style: "padding: 0 .8rem" }, altrove.map((x) => h("li", { class: "riga" }, h("strong", {}, x.piatto.nome), h("span", { class: "nota" }, regole.repartoDi(x.piatto) + " → " + x.reparto)))),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "primario", onclick: () => inBlocco(altrove, (n) => n + " piatti spostati nel reparto nuovo.") }, "Sposta questi " + altrove.length))) : null,
+    h("h3", {}, "Nomi corti per la cassa"),
+    h("p", { class: "nota" }, "In cassa e sulle comande di cucina un nome corto si legge prima e non va a capo sulla carta. Il nome vero non cambia: resta nel menu, nel magazzino e sul preconto del cliente."),
+    lunghi.length ? h("details", { class: "tendina", open: "" },
+      h("summary", {}, h("strong", {}, lunghi.length + (lunghi.length === 1 ? " piatto ha" : " piatti hanno") + " un nome lungo")),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Accanto a ognuno c'è una proposta: correggila come vuoi. Se lasci il campo vuoto, quel piatto tiene il suo nome."),
+      h("ul", { class: "lista", style: "padding: 0 .8rem" }, lunghi.map((x) => rigaNome(x.piatto, x.proposta))),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "primario", onclick: () => salvaNomi(new Set(lunghi.map((x) => x.piatto.id))) }, "Salva questi nomi corti"))) : h("p", { class: "nota" }, "✓ Nessun piatto ha un nome lungo senza il suo nome corto."),
+    conCorto.length ? h("details", { class: "tendina" },
+      h("summary", {}, h("strong", {}, "Hanno già un nome corto"), h("span", { class: "nota" }, String(conCorto.length))),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Per cambiarlo riscrivilo; per toglierlo svuota il campo."),
+      h("ul", { class: "lista", style: "padding: 0 .8rem" }, conCorto.map((p) => rigaNome(p, String(p.nome_cassa || "").trim()))),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", onclick: () => salvaNomi(new Set(conCorto.map((p) => p.id))) }, "Salva le modifiche"))) : null,
     h("h3", {}, "In cassa oggi si vede così"),
     h("nav", { class: "secondario" }, reparti.map((r) => h("button", { type: "button", class: !cerca && r === aperto ? "qui primario" : "", onclick: () => { aperto = r; cerca = ""; campoCerca.value = ""; ridisegna(); } },
       r + " · " + piatti.filter((p) => regole.repartoDi(p) === r).length)),

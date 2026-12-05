@@ -43,16 +43,18 @@ export async function vistaConto(env) {
   // A quali piatti manca un ingrediente, secondo il magazzino. È un avviso (il piatto diventa rosso), non un divieto:
   // si può ordinare lo stesso. Se il conto non riesce (per esempio manca qualche dato), semplicemente niente rosso.
   // Il conto del magazzino si rifà al più ogni mezzo minuto e dopo ogni comanda inviata: il conto del tavolo deve restare svelto.
-  let senzaMerce = new Map();
+  let senzaMerce = new Map(), diPesce = new Set();
   try {
     const eventiVisti = (await ctx.dati.eventiCassa()).length;
     if (memoMerce.ristorante !== ctx.ristorante.id || memoMerce.eventi !== eventiVisti || Date.now() - memoMerce.quando > 30000) {
+      const conto = motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante));
       memoMerce = { ristorante: ctx.ristorante.id, eventi: eventiVisti, quando: Date.now(),
-        mappa: // anche per le aggiunte: se la bufala è finita, lo deve dire anche il riquadro «Bufala» fra le aggiunte
-        vendite.piattiSenzaMerce(motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante)), vendibili.concat(piatti.filter((p) => vero(p.aggiunta)))) };
+        // anche per le aggiunte: se la bufala è finita, lo deve dire anche il riquadro «Bufala» fra le aggiunte
+        mappa: vendite.piattiSenzaMerce(conto, vendibili.concat(piatti.filter((p) => vero(p.aggiunta)))),
+        pesce: vendite.piattiDiPesce(conto, vendibili) };
     }
-    senzaMerce = memoMerce.mappa;
-  } catch (e) { senzaMerce = new Map(); }
+    senzaMerce = memoMerce.mappa; diPesce = memoMerce.pesce || new Set();
+  } catch (e) { senzaMerce = new Map(); diPesce = new Set(); }
   let bozza = leggiBozza(c.id);
   let cerca = "";
 
@@ -221,10 +223,12 @@ export async function vistaConto(env) {
       const vn = !cerca && reparti.repartoDiVini(categoriaScelta) ? reparti.vino(p) : null;
       // Nel reparto delle birre anche le bottiglie prendono il colore del loro tipo (più leggero di quello delle spine).
       const br = !cerca && !sp && reparti.repartoDiBirre(categoriaScelta) ? reparti.birra(p) : null;
-      return h("button", { type: "button", class: "piatto-tasto" + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+      // Fuori da birre e vini: azzurro i piatti di pesce (dalla ricetta), stellina e bordo viola le specialità del menu.
+      const colorato = vn || br || sp, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
+      return h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
         cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
-      } }, h("strong", {}, p.nome), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
+      } }, h("strong", {}, stella ? h("span", { class: "stella", "aria-label": "specialità" }, "★ ") : null, reparti.nomeCassa(p)), quanti ? h("span", { class: "quanti", "aria-hidden": "true" }, "×" + quanti) : null,
         // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
         p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);

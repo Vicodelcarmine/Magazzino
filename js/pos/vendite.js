@@ -41,6 +41,20 @@ export function movimentiPerIConti(movimenti, eventi, dal) {
 // A quali piatti manca un ingrediente, adesso: piatto → nomi degli ingredienti che non bastano per una porzione.
 // c = motore.prepara(…). Conta solo ciò che è stato INVENTARIATO almeno una volta: di un articolo mai contato non
 // si sa niente, e segnarlo come mancante colorerebbe di rosso mezzo menu. È un avviso, non un divieto.
+// Quali piatti sono «di pesce»: quelli che fra gli ingredienti (anche dentro una preparazione) ne hanno uno della
+// categoria del pesce in magazzino. Si guarda la ricetta, non il nome: «Chitarrina allo scoglio» è di pesce.
+export function piattiDiPesce(c, piatti) {
+  const out = new Set();
+  (piatti || []).forEach((p) => {
+    let pesce = false;
+    c.ricetta(p.id, c.adesso).forEach((dose, articoloId) => {
+      const a = c.articoli.get(articoloId);
+      if (a && dose > 0 && /pesce|frutti di mare|ittic|crostace|mollusc/i.test(String(a.categoria || ""))) pesce = true;
+    });
+    if (pesce) out.add(p.id);
+  });
+  return out;
+}
 export function piattiSenzaMerce(c, piatti) {
   const out = new Map(), giacenze = new Map();
   const quanta = (id) => { if (!giacenze.has(id)) giacenze.set(id, motore.giacenza(c, id)); return giacenze.get(id); };

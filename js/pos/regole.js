@@ -3,6 +3,7 @@
 // Tutto ciò che succede in cassa è una riga del registro (cassa_eventi), che non si modifica e non si
 // cancella. Lo stato dei tavoli e dei conti NON è scritto da nessuna parte: si ricava dal registro.
 import { pulisci } from "../numeri.js";
+import { nomeCassa } from "./reparti.js";
 
 // ----- permessi: ciò che il titolare accende e spegne, persona per persona -----
 // [chiave, cosa permette, acceso di serie per un cameriere]
@@ -162,7 +163,9 @@ export function rigaDaPiatto(piatto, opz) {
   const listino = Number(piatto.prezzo_listino) || 0;
   const quota = Number(o.babyPrezzo) > 0 && Number(o.babyPrezzo) <= 1 ? Number(o.babyPrezzo) : 0.6;
   return {
-    piatto_id: piatto.id, nome: piatto.nome, categoria: piatto.categoria || "", listino: listino,
+    // nome = quello corto della cassa (riquadri, comanda, stampa in cucina); nome_intero = quello vero, che va sul
+    // preconto del cliente. Se sono uguali il secondo non si scrive.
+    piatto_id: piatto.id, nome: nomeCassa(piatto), nome_intero: nomeCassa(piatto) !== String(piatto.nome || "") ? String(piatto.nome || "") : "", categoria: piatto.categoria || "", listino: listino,
     prezzo: baby ? soldi(listino * quota) : soldi(listino), qta: Math.max(1, Math.round(Number(o.qta) || 1)),
     senza: (o.senza || []).map((x) => ({ id: x.id, nome: x.nome })),
     baby: baby,
@@ -206,7 +209,7 @@ export function variantiInParole(r) {
 // I dati dell'evento «comanda inviata»: le righe ripulite, ognuna con la sua identità (ids = chi le genera).
 export function datiComanda(conto, bozza, nuovoId) {
   const righe = (bozza || []).filter((r) => r && r.piatto_id && Number(r.qta) > 0).map((r) => ({
-    id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
+    id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, nome_intero: r.nome_intero || "", categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, prezzo: soldi(a.prezzo) })),
     nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
@@ -462,7 +465,7 @@ export function righeDelConto(conto) {
   const metti = (r, qta, omaggio) => {
     if (qta <= 0) return;
     const prezzo = omaggio ? 0 : prezzoPorzione(r);
-    const nome = r.nome + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("") + (omaggio ? " (omaggio)" : "");
+    const nome = (r.nome_intero || r.nome) + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("") + (omaggio ? " (omaggio)" : "");
     const k = r.piatto_id + "|" + nome + "|" + prezzo;
     if (!per.has(k)) per.set(k, { nome: nome, qta: 0, prezzo: prezzo, totale: 0, omaggio: !!omaggio });
     const g = per.get(k);

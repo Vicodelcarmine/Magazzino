@@ -739,6 +739,8 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       return archivio.inserisci("stampe_coda", fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f)));
     },
     // Il reparto di cassa di un piatto (vedi pos/reparti.js): vale solo per la cassa. Vuoto = torna alla categoria.
+    // Il nome corto di un piatto per la cassa e le comande di cucina (vedi 0038). Vuoto = si usa il nome del piatto.
+    salvaNomeCassa(piattoId, nome) { return modifica("piatti", piattoId, { nome_cassa: regoleReparti.pulisciNome(nome) }); },
     salvaReparto(piattoId, reparto) { return modifica("piatti", piattoId, { reparto_cassa: regoleReparti.pulisciReparto(reparto) }); },
     // ----- lettori di carte e pagamenti mandati al lettore (vedi pos/lettori.js e 0035_lettori.sql) -----
     async lettori() { return tutta("lettori"); },
