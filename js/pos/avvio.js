@@ -47,7 +47,8 @@ function dispositivo() {
   } catch (e) { return "cassa"; }
 }
 
-const FERMO = 60000;      // dopo un minuto senza toccare lo schermo si richiede il codice
+// Niente blocco automatico: la cassa resta aperta sulla persona che ha messo il codice finché qualcuno non preme
+// «Cambia persona» (scelta del titolare, 05/12: richiedere il codice ogni minuto rallentava il servizio).
 const RINFRESCO = 15000;  // ogni quanto la sala si ridisegna da sola (per vedere ciò che fanno gli altri dispositivi)
 let ctx = null;           // { ristorante, dati }
 let chi = null;           // la persona entrata col suo codice
@@ -62,7 +63,6 @@ let giro = 0;
 ["pointerdown", "keydown"].forEach((e) => document.addEventListener(e, () => { ultimoTocco = Date.now(); }, true));
 setInterval(() => {
   if (!ctx) return;
-  if (chi && Date.now() - ultimoTocco > FERMO) return blocca();
   // La sala si ridisegna da sola; il conto solo finché ha fogli in stampa (per vedere «stampata» o «NON stampata»).
   // Mai due ridisegni automatici accavallati: se uno è ancora in corso (rete lenta) il successivo lo scarterebbe,
   // e lo schermo non si aggiornerebbe mai.
