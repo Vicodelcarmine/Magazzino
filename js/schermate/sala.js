@@ -11,6 +11,14 @@ const acceso = (x) => x !== false && x !== 0;
 
 let fattoOra = "";
 
+// Le 5 di stamattina (o di ieri, se adesso è notte fonda e il servizio è ancora quello di ieri sera).
+function inizioDiOggi(adesso) {
+  const d = new Date(adesso || Date.now());
+  if (d.getHours() < 5) d.setDate(d.getDate() - 1);
+  d.setHours(5, 0, 0, 0);
+  return d;
+}
+
 export async function sala(ctx, ridisegna) {
   if (!ctx.titolare) return vuoto("Solo il titolare prepara la sala.");
   const tavoli = (await ctx.dati.tavoli()).slice().sort((a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0)
@@ -60,7 +68,11 @@ export async function sala(ctx, ridisegna) {
         : "Oggi il magazzino scarica dalle chiusure della cassa vecchia, come sempre, e la cassa nuova non lo tocca. Accendi questo interruttore il giorno in cui la cassa nuova diventa quella vera: da quel momento scarica lei, a ogni comanda inviata, e le chiusure della vecchia non scaricano più, così niente viene contato due volte."),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, ctx.ristorante.cassa_nuova_dal
         ? h("button", { type: "button", class: "leggero", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(null); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Spento: il magazzino torna a scaricare dalle chiusure della cassa vecchia."; ridisegna(); } }, "Spegni: torna alla cassa vecchia")
-        : h("button", { type: "button", class: "primario", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(new Date().toISOString()); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Acceso: da adesso scarica la cassa nuova."; ridisegna(); } }, "Accendi da adesso: scarica la cassa nuova"))),
+        : [h("button", { type: "button", class: "primario", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(new Date().toISOString()); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Acceso: da adesso scarica la cassa nuova."; ridisegna(); } }, "Accendi da adesso: scarica la cassa nuova"),
+          // Per chi oggi ha già battuto tutto anche sulla cassa nuova: partendo dalle 5 di stamattina contano anche i
+          // tavoli già chiusi oggi, e la chiusura della vecchia di stanotte (che ha la data di stanotte) resta fuori.
+          h("button", { type: "button", onclick: async () => { const r = await ctx.dati.salvaScaricoCassa(inizioDiOggi().toISOString()); ctx.ristorante.cassa_nuova_dal = r.cassa_nuova_dal; fattoOra = "Acceso dall'inizio di oggi: contano anche i tavoli già battuti oggi sulla cassa nuova."; ridisegna(); } }, "Accendi dall'inizio di oggi (ore 5:00)"),
+          h("p", { class: "nota", style: "flex: 1 1 100%" }, "«Dall'inizio di oggi» va bene se oggi hai battuto tutto anche sulla cassa nuova: scarica anche i tavoli già chiusi. Prima annulla i conti di prova fatti oggi, perché contano anche quelli. Se oggi hai usato solo la vecchia, fai prima la sua chiusura e poi accendi «da adesso».")])),
     h("details", { class: "tendina" },
       h("summary", {}, h("strong", {}, "Prenotazioni e buoni dal menu"), h("span", { class: "bollo " + (leggiPorta(ctx.ristorante) ? "attivo" : "") }, leggiPorta(ctx.ristorante) ? "collegato" : "non collegato")),
       h("p", { class: "nota", style: "padding: 0 .8rem" }, "Con questo collegamento la cassa vede le prenotazioni di oggi (nostre e di TheFork), le segna «arrivati», legge e usa i buoni degli agenti e i premi del Club. Serve la «chiave della cassa», che si crea nell'archivio del menu. Sui tablet arrivano nome, ora e numero di persone: mai telefoni."),
