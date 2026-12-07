@@ -6,12 +6,12 @@
 
 // Le tabelle che si tengono in copia (ristoranti e appartenenze sono poche righe: si leggono sempre dal vivo).
 export const COPIATE = ["fornitori", "articoli", "piatti", "collegamenti_piatto", "righe_ricetta", "prezzi", "movimenti", "abbinamenti_fornitore", "fatture", "ordini",
-  "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda", "lettori", "pagamenti_coda"];
+  "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda", "lettori", "pagamenti_coda", "fiscale_coda"];
 
 // Ciò che serve alla cassa (pos.html): la cassa tiene in copia solo queste, e un dispositivo collegato
 // alla cassa non può leggerne altre (vedi 0028_dispositivi_supabase.sql: l'elenco è lo stesso).
 // I movimenti servono alla cassa per le giacenze (piatti a cui manca un ingrediente): un dispositivo ne riceve solo le quantità.
-export const TABELLE_CASSA = ["articoli", "piatti", "righe_ricetta", "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda", "movimenti", "lettori", "pagamenti_coda"];
+export const TABELLE_CASSA = ["articoli", "piatti", "righe_ricetta", "sala_tavoli", "personale", "cassa_eventi", "stampanti", "stampe_coda", "movimenti", "lettori", "pagamenti_coda", "fiscale_coda"];
 
 // Due scritture quasi contemporanee possono arrivare nell'archivio in ordine diverso dai loro numeri:
 // per non perdere quella «rimasta indietro» si richiede ogni volta anche un po' di ciò che si ha già

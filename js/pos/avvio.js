@@ -19,6 +19,7 @@ import * as portaMenu from "./porta-menu.js";
 import * as giornata from "./giornata.js";
 import * as regoleLettori from "./lettori.js";
 import * as stampa from "./stampa.js";
+import * as fiscale from "./fiscale.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -657,7 +658,7 @@ function disegnaIncasso(c, autorizza, opz) {
   if (!(resta > 0)) {
     return foglio("Incassa il tavolo " + c.tavolo, vociConto(c), elencoPagamenti(c),
       h("button", { type: "button", class: "primario grande", onclick: () => { vista = "sala"; contoAperto = null;
-        scrivi(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, null), chi, autorizza)); } }, "È tutto pagato: libera il tavolo"));
+        chiudiConto(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, null), chi, autorizza), c.id); } }, "È tutto pagato: libera il tavolo"));
   }
 
   function cosa() {
@@ -689,8 +690,14 @@ function disegnaIncasso(c, autorizza, opz) {
       if (regoleLettori.automatico(lettore)) return mandaAlLettore(c, lettore, p.dati, autorizza, (detto) => { errore.textContent = detto; tasto.disabled = false; });
     }
     const fai = (chiAutorizza) => {
-      if (p.chiude) { vista = "sala"; contoAperto = null; return scrivi(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza)); }
-      return scrivi(regole.evento("conto_pagamento", c.id, p.dati, chi, chiAutorizza)).then((ok) => { if (ok) riapri("Segnati " + euro(p.dati.importo) + " · " + regole.MODI[modo] + "."); });
+      if (p.chiude) { vista = "sala"; contoAperto = null; return chiudiConto(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza), c.id); }
+      return scrivi(regole.evento("conto_pagamento", c.id, p.dati, chi, chiAutorizza)).then((ok) => {
+        if (!ok) return;
+        const detto = "Segnati " + euro(p.dati.importo) + " · " + regole.MODI[modo] + ".";
+        // Alla romana, con lo scontrino acceso: chi ha pagato la sua quota può volere subito il suo scontrino.
+        if (fiscale.acceso(ctx.ristorante) && c.divisione && regole.NON_FISCALI.indexOf(modo) < 0) return foglioScontrino(c.id, detto);
+        riapri(detto);
+      });
     };
     // Offrire un conto è come un omaggio: lo può fare chi ha il permesso degli sconti, o chi ci mette il codice.
     if (modo === "amici") return conPermesso("sconti", "Offrire " + euro(p.dati.importo) + " al tavolo " + c.tavolo + " (amici)", (a) => fai(a || autorizza));
@@ -772,7 +779,9 @@ function disegnaIncasso(c, autorizza, opz) {
         h("p", { class: "nota" }, regoleLettori.automatico(lettore) ? "L'importo arriva sul lettore da solo: poi si aspetta la carta." : "Su questo lettore l'importo si digita a mano: premi Incassa quando la carta è passata.")] : null,
       modo === "amici" ? h("p", { class: "nota" }, "Offerto: resta scritto come incasso e come merce consumata, ma non andrà sullo scontrino.") : null,
       errore, somma, tasto,
-      h("p", { class: "nota" }, "Ogni pagamento resta nel registro col tuo nome. Lo scontrino fiscale, per ora, si fa ancora sulla cassa di adesso.")));
+      h("p", { class: "nota" }, "Ogni pagamento resta nel registro col tuo nome. " + (fiscale.acceso(ctx.ristorante)
+        ? "Chiuso il conto, la cassa ti chiede se fare lo scontrino sul registratore."
+        : "Lo scontrino fiscale, per ora, si fa ancora sulla cassa di adesso."))));
     piede();
   }
   ridisegna();
@@ -797,7 +806,7 @@ async function registraPagamentoLettore(contoId, riga, autorizza) {
   const ev = Object.assign(chiude ? regole.evento("conto_incassato", c.id, regole.datiChiusura(c, imp, pagamento), chi, autorizza)
     : regole.evento("conto_pagamento", c.id, pagamento, chi, autorizza), { id: riga.id });
   if (chiude && contoAperto === c.id) { vista = "sala"; contoAperto = null; }
-  return scrivi(ev);
+  return chiude ? chiudiConto(ev, c.id) : scrivi(ev);
 }
 let attesaLettore = null;
 function attendiLettore(contoId, pagamentoId, autorizza) {
@@ -832,6 +841,169 @@ function attendiLettore(contoId, pagamentoId, autorizza) {
   }
   guarda();
   attesaLettore = setInterval(guarda, 2000);
+}
+// ----- scontrino fiscale (vedi fiscale.js e 0039_fiscale.sql) -----
+// La cassa non parla col registratore: mette la richiesta in coda, la centralina la manda e scrive com'è andata.
+// Tutto questo esiste solo se il titolare ha acceso «scontrino dalla cassa nuova» (magazzino → Registratore).
+async function codaFiscale(fresche) { try { return await ctx.dati.fiscale(fresche); } catch (e) { return []; } }
+// Chiude un conto e, se lo scontrino è acceso, apre subito la finestra per farlo.
+async function chiudiConto(ev, contoId) {
+  const ok = await scrivi(ev);
+  if (ok && fiscale.acceso(ctx.ristorante)) foglioScontrino(contoId, "", true);
+  return ok;
+}
+const comePagato = (p) => (regole.MODI[p.modo] || p.modo) + " " + euro(p.importo);
+// La finestra dello scontrino di un conto: cosa c'è già, cosa manca, e i tasti per farlo o annullarlo.
+// subito = aperta da sola dopo la chiusura del conto: se non c'è niente da battere (tutto offerto) non compare.
+async function foglioScontrino(contoId, detto, subito) {
+  const c = regole.conti(await ctx.dati.eventiCassa()).get(contoId);
+  if (!c || (c.stato !== "incassato" && !(c.stato === "aperto" && c.divisione && c.pagamenti.length))) {
+    if (subito) return;
+    return foglio("Scontrino", h("p", { class: "nota" }, "Lo scontrino si fa quando il conto è incassato."));
+  }
+  const coda = await codaFiscale(true), q = fiscale.quadro(c, ctx.ristorante, coda), aperto = c.stato === "aperto";
+  if (subito && q.tuttoOfferto) return;
+  if (fiscale.primaDellAccensione(c, ctx.ristorante) && !q.stato.validi.length && !q.stato.inCorso.length) {
+    return foglio("Scontrino · tavolo " + c.tavolo, h("p", { class: "nota" }, "Questo tavolo è stato incassato prima che lo scontrino dalla cassa nuova venisse acceso: il suo scontrino è stato fatto sulla cassa di prima. Da qui non si rifà."));
+  }
+  const lotteria = h("input", { type: "text", maxlength: "8", autocapitalize: "characters", autocomplete: "off", spellcheck: false, placeholder: "8 lettere e numeri", "aria-label": "Codice della lotteria" });
+  const cf = h("input", { type: "text", maxlength: "16", autocapitalize: "characters", autocomplete: "off", spellcheck: false, placeholder: "codice fiscale o partita IVA", "aria-label": "Codice fiscale del cliente" });
+  const errore = h("p", { class: "errore", role: "alert" });
+  async function chiedi(tasto, scontrino, parte) {
+    errore.textContent = "";
+    let s;
+    try { s = Object.assign({}, scontrino); const l = fiscale.lotteria(lotteria.value), f = fiscale.codiceFiscale(cf.value); if (l) s.lotteria = l; if (f) s.codice_fiscale = f; }
+    catch (e) { errore.textContent = e.message; return; }
+    tasto.disabled = true;   // due tocchi veloci non fanno due scontrini
+    try {
+      const fresca = await codaFiscale(true), no = fiscale.motivoDelNo(fresca, c.id, parte);
+      if (no) { errore.textContent = no; return foglioScontrino(contoId); }
+      const id = await fiscale.idRichiesta(c.id, parte, fiscale.tentativo(fresca, c.id, parte));
+      const riga = await ctx.dati.chiediFiscale(Object.assign({ id: id }, fiscale.richiesta(c, s, parte)));
+      attendiFiscale(riga.id, () => foglioScontrino(contoId));
+    } catch (e) { errore.textContent = e && e.tipo === "rete" ? "Senza rete la richiesta non arriva al registratore: riprova quando torna." : ((e && e.message) || "Non partita") + "."; tasto.disabled = false; }
+  }
+  const annulla = (riga) => conPermesso("annulla_incassato", "Annullare lo scontrino n. " + fiscale.numero(riga) + " (" + euro(riga.importo) + ")", () => {
+    foglio("Annulla lo scontrino n. " + fiscale.numero(riga),
+      h("p", { class: "nota" }, "Il registratore stampa il documento di annullo. Lo scontrino non vale più e se ne può fare uno nuovo. Resta tutto scritto."),
+      h("button", { type: "button", class: "pericolo grande", onclick: async (ev) => {
+        ev.currentTarget.disabled = true;
+        try { const fatta = await ctx.dati.chiediFiscale(fiscale.richiestaAnnullo(riga)); attendiFiscale(fatta.id, () => foglioScontrino(contoId)); }
+        catch (e) { avviso = e && e.tipo === "rete" ? "Senza rete la richiesta non arriva al registratore." : (e.message || "Annullo non partito"); chiudiFoglio(); disegna(); }
+      } }, "Annulla lo scontrino di " + euro(riga.importo)));
+  });
+  const daFare = !q.completo;
+  const romana = !!c.divisione, perUnoIniziato = q.stato.validi.some((f) => fiscale.parteDi(f));
+  foglio("Scontrino · tavolo " + c.tavolo,
+    detto ? h("p", { class: "nota" }, "✓ " + detto) : null,
+    q.tuttoOfferto ? h("p", { class: "nota" }, "Conto offerto (amici): non si fa scontrino.") : null,
+    q.stato.validi.length ? h("ul", { class: "lista" }, q.stato.validi.map((f) => h("li", { class: "riga" },
+      h("strong", {}, "✓ Scontrino n. " + fiscale.numero(f)), h("span", { class: "numero" }, euro(f.importo)),
+      h("button", { type: "button", class: "leggero", onclick: () => annulla(f) }, "Annulla")))) : null,
+    q.stato.annullati.length ? h("p", { class: "nota" }, "Annullati: " + q.stato.annullati.map((f) => "n. " + fiscale.numero(f)).join(", ") + ".") : null,
+    q.stato.inCorso.map((f) => h("p", { class: "nota avviso riga-avviso" }, "Richiesta al registratore in corso (" + euro(f.importo) + ").",
+      h("button", { type: "button", onclick: () => attendiFiscale(f.id, () => foglioScontrino(contoId)) }, "Guarda"))),
+    daFare ? q.stato.daGuardare.map((f) => h("p", { class: "errore", role: "alert" }, "Attenzione: di una richiesta da " + euro(f.importo) + " non si sa com'è andata. Guarda sul registratore se lo scontrino è uscito PRIMA di rifarlo.")) : null,
+    daFare && !q.stato.inCorso.length ? [
+      h("details", { class: "tendina" }, h("summary", {}, "Lotteria degli scontrini o codice fiscale del cliente"),
+        h("label", {}, h("span", { class: "etichetta" }, "Codice lotteria"), lotteria), h("label", {}, h("span", { class: "etichetta" }, "Codice fiscale / partita IVA"), cf)),
+      romana ? h("p", { class: "nota" }, "Conto alla romana: sullo scontrino c'è «Pasto completo». Uno scontrino unico per il tavolo, oppure uno per ogni pagamento.") : null,
+      q.unico && !perUnoIniziato ? h("button", { type: "button", class: "primario grande", onclick: (ev) => chiedi(ev.currentTarget, q.unico, "") },
+        "🧾 " + (romana ? "Scontrino unico · " : "Fai lo scontrino · ") + euro(fiscale.totale(q.unico))) : null,
+      !q.unico && !romana && q.motivoUnico ? h("p", { class: "errore", role: "alert" }, q.motivoUnico) : null,
+      romana && !q.haUnico ? h("div", { class: "scelte" }, q.perUno.map((x) => {
+        const quote = x.pagamento.cosa && x.pagamento.cosa.tipo === "quote" ? (x.pagamento.cosa.quante === 1 ? "1 quota" : x.pagamento.cosa.quante + " quote") : "una parte";
+        const testo = h("span", { class: "nome-riga" }, h("strong", {}, "Pasto completo · " + quote), h("span", { class: "nota" }, comePagato(x.pagamento)));
+        if (!x.scontrino) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "offerto: niente scontrino"));
+        if (x.fatto) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "✓ n. " + fiscale.numero(x.fatto)));
+        return h("button", { type: "button", class: "riga-scelta", disabled: x.inCorso, onclick: (ev) => chiedi(ev.currentTarget, x.scontrino, x.parte) }, testo, h("span", { class: "numero" }, "🧾 " + euro(x.pagamento.importo)));
+      })) : null,
+      aperto && romana ? h("p", { class: "nota" }, "Lo scontrino unico si può fare quando il conto è tutto pagato.") : null,
+      errore] : null,
+    q.completo && !q.tuttoOfferto ? h("p", { class: "nota" }, "✓ Lo scontrino di questo tavolo è a posto.") : null,
+    h("div", { class: "azioni colonna" },
+      aperto ? h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c) }, "💶 Continua a incassare") : null,
+      h("button", { type: "button", onclick: () => { chiudiFoglio(); disegna(); } }, daFare ? "Non adesso" : "Chiudi")));
+}
+// Aspetta che la centralina dica com'è andata una richiesta al registratore. poi() = dove tornare alla fine.
+let attesaFiscale = null;
+function attendiFiscale(richiestaId, poi) {
+  clearInterval(attesaFiscale);
+  const stato = h("p", { class: "somma-incasso" }), sotto = h("div", {});
+  foglio("Registratore fiscale", stato, sotto);
+  const mioFoglio = foglioAperto, cominciato = Date.now();
+  const ferma = () => { clearInterval(attesaFiscale); attesaFiscale = null; };
+  let occupato = false;
+  const COSA = { scontrino: "Scontrino", annullo: "Annullo", chiusura: "Chiusura fiscale" };
+  async function guarda() {
+    if (foglioAperto !== mioFoglio) return ferma();
+    if (occupato) return;
+    occupato = true;
+    try {
+      const riga = (await ctx.dati.fiscale(true)).find((f) => f.id === richiestaId);
+      if (!riga || foglioAperto !== mioFoglio) return;
+      const nome = COSA[riga.tipo] || "Richiesta";
+      stato.replaceChildren(h("span", {}, nome + " · " + (riga.stato === "emesso" ? (riga.tipo === "chiusura" ? "fatta" : "fatto") + (fiscale.numero(riga) ? ", n. " + fiscale.numero(riga) : "") : (fiscale.IN_PAROLE[riga.stato] || riga.stato))),
+        Number(riga.importo) > 0 ? h("strong", {}, euro(riga.importo)) : "");
+      if (riga.stato === "emesso") {
+        ferma();
+        sotto.replaceChildren(h("p", { class: "nota" }, riga.tipo === "chiusura" ? "✓ Il registratore ha fatto la chiusura e manda i corrispettivi." : (riga.tipo === "annullo" ? "✓ Il registratore ha stampato l'annullo." : "✓ Lo scontrino è uscito dal registratore: dallo al cliente.")),
+          h("div", { class: "azioni colonna" }, h("button", { type: "button", class: "primario", onclick: () => { chiudiFoglio(); if (poi) poi(); else disegna(); } }, "Va bene")));
+        return;
+      }
+      if (riga.stato === "rifiutato" || riga.stato === "errore") {
+        ferma();
+        const incerto = fiscale.dubbio(riga);
+        sotto.replaceChildren(h("p", { class: "errore", role: "alert" }, riga.esito || "La richiesta non è andata a buon fine."),
+          incerto ? h("p", { class: "nota avviso" }, "Guarda sul registratore: se il documento è uscito NON rifarlo.") : null,
+          h("div", { class: "azioni colonna" }, h("button", { type: "button", class: "primario", onclick: () => { chiudiFoglio(); if (poi) poi(); else disegna(); } }, incerto ? "Ho guardato: torna indietro" : "Torna indietro (per riprovare)")));
+        return;
+      }
+      sotto.replaceChildren(
+        Date.now() - cominciato > 20000 ? h("p", { class: "nota avviso" }, "Ci sta mettendo molto: controlla che il computer della centralina nel locale sia acceso.") : null,
+        h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => { ferma(); chiudiFoglio(); disegna(); } }, "Chiudi questa finestra e continua a lavorare")),
+        h("p", { class: "nota" }, "La richiesta va avanti lo stesso: la ritrovi in sala, in alto."));
+    } catch (e) { /* un giro a vuoto: si riprova */ } finally { occupato = false; }
+  }
+  guarda();
+  attesaFiscale = setInterval(guarda, 1500);
+}
+// In sala: i tavoli incassati che non hanno ancora lo scontrino, e le richieste al registratore ancora in corso.
+function avvisiFiscali(eventi, giorno, coda) {
+  const adesso = Date.now(), incassati = giornata.incassati(eventi, giorno.da, adesso);
+  const inCorso = (coda || []).filter((f) => fiscale.FINITO.indexOf(f.stato) < 0 && adesso - Date.parse(f.creato_il) < 10 * 60000);
+  return [
+    inCorso.map((f) => h("p", { class: "nota avviso riga-avviso" }, "Richiesta al registratore in corso" + (Number(f.importo) > 0 ? ": " + euro(f.importo) : "") + ".",
+      h("button", { type: "button", onclick: () => attendiFiscale(f.id, null) }, "Guarda"))),
+    fiscale.senzaScontrino(incassati, ctx.ristorante, coda).map((c) => h("p", { class: "nota avviso riga-avviso" }, "Tavolo " + c.tavolo + " incassato alle " + ora(c.chiuso_il) + " (" + euro(c.incasso.totale) + "): manca lo scontrino.",
+      h("button", { type: "button", class: "primario", onclick: () => foglioScontrino(c.id) }, "🧾 Fai lo scontrino")))];
+}
+async function foglioScontriniDiOggi() {
+  const eventi = await ctx.dati.eventiCassa(), g = giornata.inCorso(eventi), coda = await codaFiscale(true);
+  const lista = giornata.incassati(eventi, g.da, Date.now());
+  foglio("Scontrini di oggi",
+    h("p", { class: "nota" }, "Tocca un tavolo per fare, vedere o annullare il suo scontrino."),
+    lista.length ? h("div", { class: "scelte" }, lista.map((c) => {
+      const q = fiscale.quadro(c, ctx.ristorante, coda);
+      const come = fiscale.primaDellAccensione(c, ctx.ristorante) && !q.stato.validi.length ? "prima dell'accensione: fatto sulla cassa di prima" : q.tuttoOfferto ? "offerto: niente scontrino" : (q.stato.validi.length ? "✓ n. " + q.stato.validi.map((f) => fiscale.numero(f)).join(", ") + (q.completo ? "" : " (ne mancano)") : (q.stato.inCorso.length ? "in corso…" : "manca lo scontrino"));
+      return h("button", { type: "button", class: "riga-scelta", onclick: () => foglioScontrino(c.id) },
+        h("span", { class: "nome-riga" }, h("strong", {}, "Tavolo " + c.tavolo + " · alle " + ora(c.chiuso_il)), h("span", { class: "nota" }, come)), h("span", { class: "numero" }, euro(c.incasso.totale)));
+    })) : vuoto("Oggi nessun incasso."));
+}
+// La chiusura fiscale del registratore (il «giornaliero»): chiude la giornata fiscale e manda i corrispettivi.
+// dopoLaGiornata = chiesta subito dopo «Chiudi la giornata»; altrimenti dal tasto in «Cassa di oggi».
+function chiusuraFiscale(dopoLaGiornata) {
+  conPermesso("chiusura", "Fare la chiusura fiscale del registratore", () => {
+    foglio("Chiusura fiscale del registratore",
+      dopoLaGiornata ? h("p", { class: "nota" }, "✓ " + avviso) : null,
+      h("p", { class: "nota" }, "Il registratore stampa la chiusura di giornata e manda i corrispettivi all'Agenzia delle Entrate. Si fa una volta sola, a fine servizio, dopo l'ultimo scontrino."),
+      h("button", { type: "button", class: "primario grande", onclick: async (ev) => {
+        ev.currentTarget.disabled = true;
+        try { const fatta = await ctx.dati.chiediFiscale(fiscale.richiestaChiusura()); attendiFiscale(fatta.id, null); }
+        catch (e) { avviso = e && e.tipo === "rete" ? "Senza rete la richiesta non arriva al registratore: la chiusura fiscale va rifatta (Cassa di oggi)." : (e.message || "Chiusura fiscale non partita"); chiudiFoglio(); disegna(); }
+      } }, "🧾 Fai la chiusura fiscale"),
+      h("div", { class: "azioni colonna" }, h("button", { type: "button", onclick: () => { chiudiFoglio(); disegna(); } }, "Non adesso")));
+  });
 }
 // ----- incasso veloce: un importo sul tastierino, mandato al lettore senza aprire un tavolo (vedi lettori.js) -----
 // Resta nel registro («incasso_veloce») ma fuori dal totale di giornata: serve finché il conto si fa ancora altrove.
@@ -964,6 +1136,7 @@ function azioniConto(c, coda) {
       portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) }, c.prenotazione ? "📅 Prenotazione / buono ✓" : "📅 Prenotazione / buono") : null),
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
+      fiscale.acceso(ctx.ristorante) && c.divisione && c.pagamenti.length ? h("button", { type: "button", onclick: () => foglioScontrino(c.id) }, "🧾 Scontrini dei pagamenti") : null,
       h("button", { type: "button", class: "primario", onclick: () => foglioIncasso(c) }, c.pagamenti.length ? "💶 Incassa il resto" : "💶 Incassa e chiudi")));
 }
 
@@ -1097,6 +1270,8 @@ async function foglioCassa() {
     h("div", { class: "azioni colonna" },
       vede ? h("button", { type: "button", onclick: foglioChiHaFatto }, "👥 Chi ha fatto cosa") : null,
       vede && r.conti ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
+      fiscale.acceso(ctx.ristorante) && r.conti ? h("button", { type: "button", onclick: foglioScontriniDiOggi }, "🧾 Scontrini di oggi") : null,
+      fiscale.acceso(ctx.ristorante) && vede ? h("button", { type: "button", onclick: () => chiusuraFiscale() }, "🧾 Chiusura fiscale del registratore") : null,
       g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
       h("button", { type: "button", onclick: movimentoCassetto }, "↕︎ Soldi tolti o messi nel cassetto"),
       h("button", { type: "button", class: g.inizio && !aperti.length ? "primario" : "", disabled: !g.inizio, onclick: chiudiGiornata }, "🔒 Chiudi la giornata")));
@@ -1113,7 +1288,15 @@ async function foglioIncassati() {
         h("span", { class: "nota" }, ((c.incasso.pagamenti || []).map((p) => (regole.MODI[p.modo] || p.modo) + " " + euro(p.importo)).join(" + ")) + " · " + (c.incassato_da || "?"))),
       h("span", { class: "numero" }, euro(c.incasso.totale))))) : vuoto("Oggi nessun incasso."));
 }
-function annullaIncasso(c) {
+async function annullaIncasso(c) {
+  // Con lo scontrino già fatto, prima si annulla quello sul registratore: poi il tavolo si riapre e se ne fa uno nuovo.
+  if (fiscale.acceso(ctx.ristorante)) {
+    const s = fiscale.delConto(await codaFiscale(true), c.id);
+    if (s.validi.length || s.inCorso.length) return foglio("Annulla l'incasso del tavolo " + c.tavolo,
+      h("p", { class: "errore", role: "alert" }, s.inCorso.length ? "C'è una richiesta al registratore ancora in corso per questo tavolo: aspetta che finisca."
+        : "Questo tavolo ha già lo scontrino: prima va annullato sul registratore, poi si annulla l'incasso e lo si rifà giusto."),
+      h("div", { class: "azioni colonna" }, h("button", { type: "button", class: "primario", onclick: () => foglioScontrino(c.id) }, "🧾 Vai allo scontrino del tavolo " + c.tavolo)));
+  }
   conPermesso("annulla_incassato", "Annullare l'incasso del tavolo " + c.tavolo + " (" + euro(c.incasso.totale) + ")", (autorizza) => {
     const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo", maxlength: "120" });
     const errore = h("p", { class: "errore", role: "alert" });
@@ -1191,6 +1374,7 @@ function chiudiGiornata() {
     if (aperti.length) return foglio("Chiudi la giornata", h("p", { class: "errore", role: "alert" }, "Ci sono ancora tavoli aperti: " + aperti.join(", ") + "."),
       h("p", { class: "nota" }, "La giornata si chiude quando sono tutti incassati o annullati. Se serve, la chiusura si fa domani."));
     const g = giornata.inCorso(eventi), adesso = Date.now(), r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r);
+    const senzaScontrino = fiscale.senzaScontrino(giornata.incassati(eventi, g.da, adesso), ctx.ristorante, await codaFiscale(true));
     const contati = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti contati" });
     const esito = h("p", { class: "somma-incasso" }), errore = h("p", { class: "errore", role: "alert" });
     const confronta = () => {
@@ -1208,9 +1392,11 @@ function chiudiGiornata() {
         const tasto = ev.currentTarget; tasto.disabled = true;
         let dati; try { dati = giornata.datiChiusura(await ctx.dati.eventiCassa(), Date.now(), contati.value); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
         const ok = await scrivi(regole.evento("cassa_chiusa", null, dati, chi, autorizza));
-        if (ok) { avviso = "Giornata chiusa: incasso " + euro(dati.totale) + (Math.abs(dati.differenza) < 0.01 ? ", i contanti tornano." : ", differenza di contanti " + euro(Math.abs(dati.differenza)) + (dati.differenza > 0 ? " in più." : " in meno.")); disegna(); }
+        if (ok) { avviso = "Giornata chiusa: incasso " + euro(dati.totale) + (Math.abs(dati.differenza) < 0.01 ? ", i contanti tornano." : ", differenza di contanti " + euro(Math.abs(dati.differenza)) + (dati.differenza > 0 ? " in più." : " in meno.")); disegna();
+          if (fiscale.acceso(ctx.ristorante)) chiusuraFiscale(true); }
       } }, "Chiudi la giornata"),
-      h("p", { class: "nota" }, "Resta nel registro col tuo nome. La chiusura fiscale, per ora, si fa ancora sulla cassa di adesso."));
+      senzaScontrino.length ? h("p", { class: "nota avviso" }, "Attenzione: " + (senzaScontrino.length === 1 ? "un tavolo incassato non ha" : senzaScontrino.length + " tavoli incassati non hanno") + " ancora lo scontrino (" + senzaScontrino.map((x) => x.tavolo).join(", ") + "). Falli prima della chiusura fiscale: li trovi in sala, in alto.") : null,
+      h("p", { class: "nota" }, "Resta nel registro col tuo nome. " + (fiscale.acceso(ctx.ristorante) ? "Subito dopo la cassa ti chiede di fare la chiusura fiscale sul registratore." : "La chiusura fiscale, per ora, si fa ancora sulla cassa di adesso.")));
     setTimeout(() => contati.focus(), 0);
   });
 }
@@ -1286,6 +1472,7 @@ async function vistaSala() {
   };
   return [
     avvisiVeloci(codaLettori, eventi),
+    fiscale.acceso(ctx.ristorante) ? avvisiFiscali(eventi, giorno, await codaFiscale()) : null,
     // In prova l'apertura non è obbligatoria: la cassa lo ricorda e basta.
     giorno.apertura ? null : h("p", { class: "nota avviso riga-avviso" }, "La cassa di oggi non è stata aperta.", h("button", { type: "button", class: "leggero", onclick: apriCassa }, "Apri la cassa")),
     h("ul", { class: "voci in-riga" },

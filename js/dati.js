@@ -760,6 +760,33 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       daRivedere.add("pagamenti_coda");
       return (fatte && fatte[0]) || riga;
     },
+    // ----- registratore fiscale (vedi pos/fiscale.js e 0039_fiscale.sql) -----
+    // fresche: richiede subito le novità (lo stato lo cambia la centralina, da fuori).
+    async fiscale(fresche) { if (fresche) daRivedere.add("fiscale_coda"); return tutta("fiscale_coda"); },
+    // Chiede uno scontrino (o un annullo, o la chiusura) al registratore. Serve la rete davvero: una richiesta messa
+    // in coda sul dispositivo partirebbe chissà quando, e uno scontrino non deve uscire a sorpresa.
+    async chiediFiscale(richiesta) {
+      // richiesta.id può essere già deciso (fiscale.idRichiesta): due casse che chiedono insieme lo stesso scontrino
+      // scrivono la stessa riga, e il registratore ne fa uno solo.
+      const riga = Object.assign({ id: nuovoId(), autore_id: archivioVero.utente().id }, qui, richiesta);
+      let fatte = null;
+      try { fatte = await archivioVero.inserisci("fiscale_coda", riga); }
+      catch (e) {
+        if (e && e.tipo === "rete") throw e;
+        daRivedere.add("fiscale_coda");
+        const gia = (await tutta("fiscale_coda")).find((f) => f.id === riga.id);   // l'ha già chiesto un'altra cassa
+        if (gia) return gia;
+        throw e;
+      }
+      daRivedere.add("fiscale_coda");
+      return (fatte && fatte[0]) || riga;
+    },
+    // Accende (da adesso) o spegne lo scontrino dalla cassa nuova.
+    async salvaScontrinoCassa(acceso) {
+      const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { scontrino_dal: acceso ? new Date().toISOString() : null });
+      if (!r.length) throw new ErroreDato("Non è stato salvato: forse non hai il permesso.");
+      return r[0];
+    },
     // La chiave con cui la centralina si presenta: si vede una volta sola, quelle di prima smettono di valere.
     creaChiaveCentralina() { return archivioVero.funzione("crea_chiave_centralina", { r: ristoranteId }); },
     async chiaviCentralina() {
