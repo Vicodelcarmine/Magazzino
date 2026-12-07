@@ -113,11 +113,21 @@ export function richiesta(conto, scontrino, parte) {
 }
 export function parteDi(riga) { try { return String((JSON.parse((riga && riga.contenuto) || "{}") || {}).parte || ""); } catch (e) { return ""; } }
 // L'annullo di uno scontrino emesso: serve come il registratore l'ha numerato (chiusura, numero, giorno).
+// Il giorno dello scontrino come lo vuole il registratore (GGMMAA). Se la centralina non l'ha scritto (gli scontrini
+// del 07/12/2026: il registratore dà la data in un'altra forma) si ricava da quando lo scontrino è stato chiesto.
+export function giornoDi(riga) {
+  if (/^\d{6}$/.test(String((riga && riga.giorno) || ""))) return riga.giorno;
+  const d = new Date((riga && (riga.creato_il || riga.aggiornato_il)) || "");
+  if (Number.isNaN(d.getTime())) return "";
+  const due = (n) => String(n).padStart(2, "0");
+  return due(d.getDate()) + due(d.getMonth() + 1) + due(d.getFullYear() % 100);
+}
 export function richiestaAnnullo(riga) {
   if (!riga || riga.tipo !== "scontrino" || riga.stato !== "emesso") throw new Error("Si annulla solo uno scontrino emesso.");
-  if (!(riga.numero > 0) || !(riga.chiusura > 0) || !riga.giorno) throw new Error("Di questo scontrino non conosco il numero: l'annullo va fatto dal registratore.");
+  const giorno = giornoDi(riga);
+  if (!(riga.numero > 0) || !(riga.chiusura > 0) || !giorno) throw new Error("Di questo scontrino non conosco il numero: l'annullo va fatto dal registratore.");
   return { tipo: "annullo", conto_id: riga.conto_id || null, riferimento_id: riga.id, importo: Math.round(Number(riga.importo) * 100) / 100,
-    contenuto: JSON.stringify({ chiusura: riga.chiusura, numero: riga.numero, giorno: riga.giorno }) };
+    contenuto: JSON.stringify({ chiusura: riga.chiusura, numero: riga.numero, giorno: giorno }) };
 }
 export function richiestaChiusura() { return { tipo: "chiusura", conto_id: null, riferimento_id: null, importo: 0, contenuto: "{}" }; }
 
