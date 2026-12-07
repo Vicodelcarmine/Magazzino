@@ -855,6 +855,7 @@ async function chiudiConto(ev, contoId) {
   if (ok && fiscale.acceso(ctx.ristorante)) foglioScontrino(contoId, "", true);
   return ok;
 }
+const LOTTERIA_E_CF = false;
 const comePagato = (p) => (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p));
 // La finestra dello scontrino di un conto: cosa c'è già, cosa manca, e i tasti per farlo o annullarlo.
 // subito = aperta da sola dopo la chiusura del conto: se non c'è niente da battere (tutto offerto) non compare.
@@ -908,8 +909,10 @@ async function foglioScontrino(contoId, detto, subito) {
       h("button", { type: "button", onclick: () => attendiFiscale(f.id, () => foglioScontrino(contoId)) }, "Guarda"))),
     daFare ? q.stato.daGuardare.map((f) => h("p", { class: "errore", role: "alert" }, "Attenzione: di una richiesta da " + euro(f.importo) + " non si sa com'è andata. Guarda sul registratore se lo scontrino è uscito PRIMA di rifarlo.")) : null,
     daFare && !q.stato.inCorso.length ? [
-      h("details", { class: "tendina" }, h("summary", {}, "Lotteria degli scontrini o codice fiscale del cliente"),
-        h("label", {}, h("span", { class: "etichetta" }, "Codice lotteria"), lotteria), h("label", {}, h("span", { class: "etichetta" }, "Codice fiscale / partita IVA"), cf)),
+      // Lotteria e codice fiscale: nascosti finché non sono provati sul registratore vero (un comando rifiutato lascia
+      // lo scontrino aperto e blocca la cassa). Per riaccenderli: LOTTERIA_E_CF = true.
+      LOTTERIA_E_CF ? h("details", { class: "tendina" }, h("summary", {}, "Lotteria degli scontrini o codice fiscale del cliente"),
+        h("label", {}, h("span", { class: "etichetta" }, "Codice lotteria"), lotteria), h("label", {}, h("span", { class: "etichetta" }, "Codice fiscale / partita IVA"), cf)) : null,
       romana ? h("p", { class: "nota" }, "Conto alla romana: sullo scontrino c'è «Pasto completo». Uno scontrino unico per il tavolo, oppure uno per ogni pagamento.") : null,
       q.unico && !perUnoIniziato ? h("button", { type: "button", class: "primario grande", onclick: (ev) => chiedi(ev.currentTarget, q.unico, "") },
         "🧾 " + (romana ? "Scontrino unico · " : "Fai lo scontrino · ") + euro(fiscale.totale(q.unico))) : null,
@@ -978,8 +981,15 @@ function avvisiFiscali(eventi, giorno, coda) {
   return [
     inCorso.map((f) => h("p", { class: "nota avviso riga-avviso" }, "Richiesta al registratore in corso" + (Number(f.importo) > 0 ? ": " + euro(f.importo) : "") + ".",
       h("button", { type: "button", onclick: () => attendiFiscale(f.id, null) }, "Guarda"))),
-    fiscale.senzaScontrino(incassati, ctx.ristorante, coda).map((c) => h("p", { class: "nota avviso riga-avviso" }, "Tavolo " + c.tavolo + " incassato alle " + ora(c.chiuso_il) + " (" + euro(c.incasso.totale) + "): manca lo scontrino.",
-      h("button", { type: "button", class: "primario", onclick: () => foglioScontrino(c.id) }, "🧾 Fai lo scontrino")))];
+    fiscale.senzaScontrino(incassati, ctx.ristorante, coda).map((c) => {
+      // Uno scontrino annullato (una prova, un errore) lascia il tavolo «incassato senza scontrino»: o lo si rifà, o
+      // l'incasso era sbagliato e va annullato anche quello. Si dicono tutte e due le strade, per non rifarlo per sbaglio.
+      const annullato = fiscale.delConto(coda, c.id).annullati.length > 0;
+      return h("p", { class: "nota avviso riga-avviso" }, "Tavolo " + c.tavolo + " incassato alle " + ora(c.chiuso_il) + " (" + euro(c.incasso.totale) + "): "
+          + (annullato ? "lo scontrino è stato annullato. Se l'incasso è giusto rifallo; se era una prova o un errore annulla l'incasso." : "manca lo scontrino."),
+        h("button", { type: "button", class: annullato ? "" : "primario", onclick: () => foglioScontrino(c.id) }, annullato ? "🧾 Rifai lo scontrino" : "🧾 Fai lo scontrino"),
+        annullato ? h("button", { type: "button", class: "pericolo", onclick: () => annullaIncasso(c) }, "↩︎ Annulla l'incasso") : null);
+    })];
 }
 async function foglioScontriniDiOggi() {
   const eventi = await ctx.dati.eventiCassa(), g = giornata.inCorso(eventi), coda = await codaFiscale(true);
