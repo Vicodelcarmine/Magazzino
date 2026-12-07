@@ -376,7 +376,7 @@ function elencoPagamenti(c) {
   if (!c.pagamenti.length) return null;
   return [
     h("ul", { class: "lista" }, c.pagamenti.map((p) => h("li", { class: "riga pagato" },
-      h("s", {}, euro(p.importo) + " · " + (regole.MODI[p.modo] || p.modo) + " · " + regole.cosaInParole(p.cosa)),
+      h("s", {}, euro(regole.incassato(p)) + (p.arrotondamento ? " (arrotondato da " + euro(p.importo) + ")" : "") + " · " + (regole.MODI[p.modo] || p.modo) + " · " + regole.cosaInParole(p.cosa)),
       h("span", { class: "nota" }, "alle " + ora(p.il) + " · " + (p.da || "?"))))),
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Già pagati"), h("strong", {}, euro(c.pagato))),
@@ -671,7 +671,8 @@ function disegnaIncasso(c, autorizza, opz) {
   function adesso() { try { return regole.datiPagamento(c, prezzo, modo || "contanti", cosa()); } catch (e) { return null; } }
   function calcolaResto() {
     const p = adesso(), n = numero(ricevuti);
-    resto.textContent = !p || n == null ? "" : (n >= p.dati.importo ? "Resto da dare: " + euro(n - p.dati.importo) : "Mancano " + euro(p.dati.importo - n));
+    const dovuti = p ? regole.incassato(p.dati) : 0;
+    resto.textContent = !p || n == null ? "" : (n >= dovuti ? "Resto da dare: " + euro(n - dovuti) : "Mancano " + euro(dovuti - n));
   }
   ricevuti.addEventListener("input", calcolaResto);
   libero.addEventListener("input", () => { piede(); });
@@ -693,7 +694,7 @@ function disegnaIncasso(c, autorizza, opz) {
       if (p.chiude) { vista = "sala"; contoAperto = null; return chiudiConto(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza), c.id); }
       return scrivi(regole.evento("conto_pagamento", c.id, p.dati, chi, chiAutorizza)).then((ok) => {
         if (!ok) return;
-        const detto = "Segnati " + euro(p.dati.importo) + " · " + regole.MODI[modo] + ".";
+        const detto = "Segnati " + euro(regole.incassato(p.dati)) + " · " + regole.MODI[modo] + ".";
         // Alla romana, con lo scontrino acceso: chi ha pagato la sua quota può volere subito il suo scontrino.
         if (fiscale.acceso(ctx.ristorante) && c.divisione && regole.NON_FISCALI.indexOf(modo) < 0) return foglioScontrino(c.id, detto);
         riapri(detto);
@@ -708,10 +709,12 @@ function disegnaIncasso(c, autorizza, opz) {
   const somma = h("p", { class: "somma-incasso" });
   function piede() {
     const p = adesso();
-    somma.replaceChildren(h("span", {}, "Da incassare adesso"), h("strong", {}, p ? euro(p.dati.importo) : "—"));
+    // Coi contanti si incassa l'importo arrotondato ai 5 centesimi, e si dice da quanto.
+    const presi = p ? regole.incassato(p.dati) : 0, tondo = !!(p && p.dati.arrotondamento);
+    somma.replaceChildren(h("span", {}, "Da incassare adesso" + (tondo ? " (contanti: arrotondato da " + euro(p.dati.importo) + ")" : "")), h("strong", {}, p ? euro(presi) : "—"));
     tasto.disabled = !modo || !p;
     const sulLettore = modo === "carta" && regoleLettori.automatico(lettore);
-    tasto.textContent = !p ? "Scegli cosa pagano" : (!modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : "Incassa " + euro(p.dati.importo) + (p.chiude ? " e libera il tavolo" : "")));
+    tasto.textContent = !p ? "Scegli cosa pagano" : (!modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : "Incassa " + euro(presi) + (p.chiude ? " e libera il tavolo" : "")));
     calcolaResto();
   }
   const linguetta = (id, testo, spento) => h("button", { type: "button", class: "spia" + (scheda === id ? " accesa" : ""), disabled: !!spento, "aria-pressed": scheda === id ? "true" : "false",
@@ -852,7 +855,7 @@ async function chiudiConto(ev, contoId) {
   if (ok && fiscale.acceso(ctx.ristorante)) foglioScontrino(contoId, "", true);
   return ok;
 }
-const comePagato = (p) => (regole.MODI[p.modo] || p.modo) + " " + euro(p.importo);
+const comePagato = (p) => (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p));
 // La finestra dello scontrino di un conto: cosa c'è già, cosa manca, e i tasti per farlo o annullarlo.
 // subito = aperta da sola dopo la chiusura del conto: se non c'è niente da battere (tutto offerto) non compare.
 async function foglioScontrino(contoId, detto, subito) {
@@ -916,7 +919,7 @@ async function foglioScontrino(contoId, detto, subito) {
         const testo = h("span", { class: "nome-riga" }, h("strong", {}, "Pasto completo · " + quote), h("span", { class: "nota" }, comePagato(x.pagamento)));
         if (!x.scontrino) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "offerto: niente scontrino"));
         if (x.fatto) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "✓ n. " + fiscale.numero(x.fatto)));
-        return h("button", { type: "button", class: "riga-scelta", disabled: x.inCorso, onclick: (ev) => chiedi(ev.currentTarget, x.scontrino, x.parte) }, testo, h("span", { class: "numero" }, "🧾 " + euro(x.pagamento.importo)));
+        return h("button", { type: "button", class: "riga-scelta", disabled: x.inCorso, onclick: (ev) => chiedi(ev.currentTarget, x.scontrino, x.parte) }, testo, h("span", { class: "numero" }, "🧾 " + euro(fiscale.totale(x.scontrino))));
       })) : null,
       aperto && romana ? h("p", { class: "nota" }, "Lo scontrino unico si può fare quando il conto è tutto pagato.") : null,
       errore] : null,
@@ -1236,6 +1239,7 @@ function vociGiornata(r, k) {
   return [
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Contanti"), h("strong", {}, euro(r.incassi.contanti))),
+      r.arrotondamenti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui arrotondamenti ai 5 centesimi"), h("span", { class: "nota" }, (r.arrotondamenti > 0 ? "+" : "−") + euro(Math.abs(r.arrotondamenti)))) : null,
       h("li", { class: "voce" }, h("span", {}, "Carta"), h("strong", {}, euro(r.incassi.carta))),
       Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
         ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
@@ -1285,7 +1289,7 @@ async function foglioIncassati() {
     h("p", { class: "nota" }, "Tocca l'incasso sbagliato: il tavolo si riapre com'era e lo si incassa di nuovo, giusto. Si può fare solo finché la giornata non è chiusa."),
     lista.length ? h("div", { class: "scelte" }, lista.map((c) => h("button", { type: "button", class: "riga-scelta", onclick: () => annullaIncasso(c) },
       h("span", { class: "nome-riga" }, h("strong", {}, "Tavolo " + c.tavolo + " · alle " + ora(c.chiuso_il)),
-        h("span", { class: "nota" }, ((c.incasso.pagamenti || []).map((p) => (regole.MODI[p.modo] || p.modo) + " " + euro(p.importo)).join(" + ")) + " · " + (c.incassato_da || "?"))),
+        h("span", { class: "nota" }, ((c.incasso.pagamenti || []).map((p) => (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p))).join(" + ")) + " · " + (c.incassato_da || "?"))),
       h("span", { class: "numero" }, euro(c.incasso.totale))))) : vuoto("Oggi nessun incasso."));
 }
 async function annullaIncasso(c) {

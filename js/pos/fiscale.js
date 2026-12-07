@@ -11,6 +11,8 @@
 //   - conto ALLA ROMANA: sullo scontrino c'è sempre e solo «Pasto completo», mai i piatti. Si può fare uno
 //     scontrino unico per tutto il tavolo (scontrinoDelConto) oppure uno per ogni pagamento (scontrinoDelPagamento).
 //     Magazzino e report non c'entrano con lo scontrino: leggono il registro della cassa, dove restano i piatti veri.
+//   - i CONTANTI sono arrotondati ai 5 centesimi (regole.arrotondaContanti): sullo scontrino i pagamenti sono i soldi
+//     presi davvero, e la differenza viaggia in «arrotondamento».
 // Le schermate stanno in avvio.js («scontrino fiscale»); l'interruttore è ristoranti.scontrino_dal.
 import * as regole from "./regole.js";
 
@@ -39,7 +41,8 @@ const fiscali = (lista) => (lista || []).filter((p) => regole.NON_FISCALI.indexO
 // sull'ultima (come fanno le quote del conto). Le quote uguali stanno su una riga sola.
 function righePasto(pagamento) {
   const k = pagamento.cosa && pagamento.cosa.tipo === "quote" ? Math.max(1, Math.round(Number(pagamento.cosa.quante) || 1)) : 1;
-  const tutto = centesimi(pagamento.importo), una = Math.floor(tutto / k), resto = tutto - una * k;
+  // «Pasto completo» vale ciò che è stato incassato davvero (coi contanti: già arrotondato ai 5 centesimi)
+  const tutto = centesimi(regole.incassato(pagamento)), una = Math.floor(tutto / k), resto = tutto - una * k;
   const out = [];
   if (resto && k > 1) out.push({ descrizione: PASTO, quantita: k - 1, prezzo: euro(una) }, { descrizione: PASTO, quantita: 1, prezzo: euro(una + resto) });
   else out.push({ descrizione: PASTO, quantita: k, prezzo: euro(una) });
@@ -51,7 +54,7 @@ function insieme(righe) {
   return Array.from(per.values());
 }
 function conPagamenti(out, lista, opz) {
-  const somma = (modo) => lista.filter((p) => p.modo === modo).reduce((s, p) => s + centesimi(p.importo), 0);
+  const somma = (modo) => lista.filter((p) => p.modo === modo).reduce((s, p) => s + centesimi(regole.incassato(p)), 0);
   const contanti = somma("contanti"), carta = somma("carta");
   out.pagamenti = [];
   if (contanti > 0) out.pagamenti.push({ modo: "contanti", importo: euro(contanti) });
@@ -86,6 +89,10 @@ export function scontrinoDelConto(conto, imp, pagamenti, opz) {
   const sconto = centesimi(c.sconto) + offerto;
   const out = { righe: righe.concat(omaggi(conto)) };
   if (sconto > 0) { out.sconto = euro(sconto); out.sconto_nome = offerto && !c.sconto ? "Offerto" : "Sconto"; }
+  // L'arrotondamento dei contanti (col segno): righe − sconto + arrotondamento = pagamenti. Alla romana non serve:
+  // lì le righe «Pasto completo» valgono già ciò che è stato incassato.
+  const tondo = veri.reduce((s, p) => s + centesimi(p.arrotondamento), 0);
+  if (tondo) out.arrotondamento = euro(tondo);
   return conPagamenti(out, veri, opz);
 }
 // Lo scontrino di UN pagamento di un conto alla romana («uno per uno»): «Pasto completo» per le quote che paga.

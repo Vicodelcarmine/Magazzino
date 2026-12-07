@@ -300,7 +300,7 @@ export function conti(eventi) {
     else if (e.tipo === "conto_pagamento") {
       if (c.pagamenti.some((x) => x.id === e.id)) return;
       const cosa = d.cosa && typeof d.cosa === "object" ? d.cosa : { tipo: "libero" };
-      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "", lettore: d.lettore || "" });
+      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), arrotondamento: soldi(d.arrotondamento), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "", lettore: d.lettore || "" });
       if (d.pagamento_id) c.pagamentiLettore.push(d.pagamento_id);
       c.pagato = soldi(c.pagato + soldi(d.importo));
       if (cosa.tipo === "quote") c.quotePagate += Math.max(1, Math.round(Number(cosa.quante) || 1));
@@ -327,6 +327,15 @@ export function conti(eventi) {
 // «amici»: il conto è offerto. Si registra per intero (come incasso e come merce consumata), ma non è un
 // movimento fiscale: non andrà sullo scontrino.
 export const MODI = { contanti: "Contanti", carta: "Carta", amici: "Amici (offerto)" };
+// I CONTANTI SI ARROTONDANO AI 5 CENTESIMI (come fa la cassa di prima e come vuole il registratore): 1 e 2 scendono,
+// 3 e 4 salgono. Un importo sotto i 5 centesimi sale a 5: zero non si può incassare. Carta e «amici» mai.
+// Nel pagamento «importo» resta ciò che si paga DEL CONTO (così quote, righe e resto del conto non cambiano);
+// «arrotondamento» è la differenza, col segno; i soldi presi davvero sono incassato(p) = importo + arrotondamento.
+export function arrotondaContanti(importo) {
+  const c = Math.round((Number(importo) || 0) * 100);
+  return c <= 0 ? 0 : Math.max(5, Math.round(c / 5) * 5) / 100;
+}
+export const incassato = (p) => soldi((Number(p && p.importo) || 0) + (Number(p && p.arrotondamento) || 0));
 export const NON_FISCALI = ["amici"];
 // Quanto costa un coperto in questo ristorante (0 = non si fa pagare).
 export function prezzoCoperto(ristorante) { const n = Number(ristorante && ristorante.coperto_prezzo); return n > 0 ? soldi(n) : 0; }
@@ -578,19 +587,23 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
     pulita = { tipo: "libero" };
   } else throw new Error("Pagamento non valido.");
   importo = Math.min(soldi(importo), resta);
-  return { dati: { tavolo: conto.tavolo, modo: modo, importo: importo, cosa: pulita }, chiude: importo >= resta - 0.004 };
+  const dati = { tavolo: conto.tavolo, modo: modo, importo: importo, cosa: pulita };
+  if (modo === "contanti") { const a = soldi(arrotondaContanti(importo) - importo); if (a) dati.arrotondamento = a; }
+  return { dati: dati, chiude: importo >= resta - 0.004 };
 }
 // I dati dell'evento che chiude un conto pagato a pezzi: le cifre del conto e l'elenco di tutti i pagamenti.
 export function datiChiusura(conto, copertoPrezzo, ultimo) {
   const c = contoInCifre(conto, copertoPrezzo);
-  const fatti = ((conto && conto.pagamenti) || []).map((p) => Object.assign({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }, p.lettore ? { lettore: p.lettore } : {}));
+  const fatti = ((conto && conto.pagamenti) || []).map((p) => Object.assign({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }, p.lettore ? { lettore: p.lettore } : {}, p.arrotondamento ? { arrotondamento: p.arrotondamento } : {}));
   // Con la carta resta scritto su quale lettore è passata, e (se l'importo c'è arrivato da solo) l'identità della richiesta.
   const pagamenti = ultimo ? fatti.concat([Object.assign({ modo: ultimo.modo, importo: ultimo.importo, cosa: ultimo.cosa },
-    ultimo.lettore ? { lettore: ultimo.lettore } : {}, ultimo.pagamento_id ? { pagamento_id: ultimo.pagamento_id } : {})]) : fatti;
+    ultimo.lettore ? { lettore: ultimo.lettore } : {}, ultimo.pagamento_id ? { pagamento_id: ultimo.pagamento_id } : {}, ultimo.arrotondamento ? { arrotondamento: soldi(ultimo.arrotondamento) } : {})]) : fatti;
   if (!pagamenti.length) throw new Error("Non c'è nessun pagamento.");
   return Object.assign({ tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
     quote: conto.divisione ? conto.divisione.quote : null, pagamenti: pagamenti }, scontoEOmaggi(conto, c), {
-    non_fiscale: soldi(pagamenti.filter((p) => NON_FISCALI.indexOf(p.modo) >= 0).reduce((s, p) => s + p.importo, 0)) });
+    non_fiscale: soldi(pagamenti.filter((p) => NON_FISCALI.indexOf(p.modo) >= 0).reduce((s, p) => s + p.importo, 0)),
+    // quanto è stato preso in più (o in meno) per l'arrotondamento dei contanti: totale + arrotondamento = soldi presi davvero
+    arrotondamento: soldi(pagamenti.reduce((s, p) => s + (Number(p.arrotondamento) || 0), 0)) });
 }
 // Un pagamento in parole: «2 quote», «Margherita, 2 Birra, 1 coperto», «una parte».
 export function cosaInParole(cosa) {
