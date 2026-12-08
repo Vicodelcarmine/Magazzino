@@ -6,7 +6,7 @@
 // stampante e in fondo taglia la carta. Tenere l'impaginazione qui, e non nella centralina, vuol dire poterla
 // provare senza stampante e cambiarla senza toccare il programma che gira nel locale.
 import { pulisci } from "../numeri.js";
-import { NOME_PORTATA, PORTATE } from "./regole.js";
+import { PORTATE } from "./regole.js";
 
 const chiave = (t) => String(t || "").trim().toLocaleLowerCase("it");
 const vero = (x) => x === true || x === 1;
@@ -66,9 +66,22 @@ function righePiatto(r, quanti) {
   return out;
 }
 
-// «Via la seconda portata»: quando il cameriere chiama un turno, ogni reparto che ha piatti di quella portata
-// riceve un foglio con il tavolo, la scritta VIA e l'elenco dei suoi piatti (quelli ancora sul tavolo: i tolti no).
-// La comanda intera era già uscita all'invio: questo dice soltanto «adesso».
+// I turni sul foglio. Il primo parte subito e ha un titolo semplice; dal secondo in su il titolo è un riquadro
+// pieno, in grande, che non si può scambiare col primo: quei piatti NON si fanno finché non arriva il talloncino.
+// La stampante sa fare solo grande, neretto e centrato (vedi centralina): l'evidenza si fa con quelli e con le fasce.
+const FASCIA = { t: "#".repeat(42), n: true };
+const TURNO = { 1: "1o TURNO", 2: "2o TURNO", 3: "3o TURNO" };
+const nomeTurno = (n) => TURNO[n] || n + "o TURNO";
+function titoloTurno(n) {
+  if (n <= 1) return [{ t: "1o TURNO - SUBITO", n: true }];
+  return [{ vuote: 1 }, FASCIA, FASCIA, { t: "** " + nomeTurno(n) + " **", g: true, n: true, c: true },
+    { t: "DOPO - ASPETTARE LA CHIAMATA", n: true, c: true }, FASCIA, FASCIA];
+}
+
+// «Via il secondo turno»: quando il cameriere chiama un turno, ogni reparto che ha piatti di quel turno riceve
+// un TALLONCINO: reparto, tavolo e «VIA IL 2o TURNO». I piatti non si ristampano: sono già sulla comanda uscita
+// all'invio, sotto il riquadro di quel turno. (Contano i piatti ancora sul tavolo: se sono stati tolti tutti,
+// a quel reparto non esce niente.)
 export function fogliTurno(conto, portata, chi, quando, stampanti) {
   const per = new Map(), senza = [];
   (conto.righe || []).filter((r) => (r.uscita || 1) === portata && r.qta > (r.tolte || 0) && r.fine !== true).forEach((r) => {
@@ -77,17 +90,16 @@ export function fogliTurno(conto, portata, chi, quando, stampanti) {
     if (!per.has(s.id)) per.set(s.id, { stampante: s, righe: [] });
     per.get(s.id).righe.push(r);
   });
-  const nome = { 2: "2a PORTATA", 3: "3a PORTATA" }[portata] || portata + "a PORTATA";
+  const nome = nomeTurno(portata);
   const fogli = Array.from(per.values()).map((rep) => {
     const out = [];
     out.push({ t: perStampante(rep.stampante.nome).toUpperCase(), c: true, n: true });
+    out.push(FASCIA);
     out.push({ t: "TAVOLO " + perStampante(conto.tavolo), g: true, n: true, c: true });
-    out.push({ t: "VIA LA " + nome, g: true, n: true, c: true });
+    out.push({ t: "VIA IL " + nome, g: true, n: true, c: true });
+    out.push(FASCIA);
     out.push({ t: perStampante((conto.coperti || 0) + " coperti - " + (chi.nome || "") + " - " + ora(quando)), c: true });
-    out.push({ linea: true });
-    rep.righe.forEach((r) => righePiatto(r, r.qta - (r.tolte || 0)).forEach((x) => out.push(x)));
-    out.push({ linea: true });
-    return { stampante: rep.stampante, titolo: "Via la " + nome.toLowerCase() + " tavolo " + conto.tavolo + " - " + rep.stampante.nome, righe: out };
+    return { stampante: rep.stampante, titolo: "Via il " + nome.toLowerCase() + " tavolo " + conto.tavolo + " - " + rep.stampante.nome, righe: out };
   });
   return { fogli: fogli, senza: senza };
 }
@@ -150,7 +162,8 @@ export function fogliQuote(conto, quote, ristorante, chi, quando, stampanti) {
 // La comanda divisa per reparto. Restituisce:
 //   fogli:  uno per ogni stampante che ha qualcosa da fare { stampante, titolo, righe }
 //   senza:  le righe della comanda che non hanno una stampante (categoria non assegnata)
-// Su ogni foglio: reparto, tavolo in grande, coperti/chi/ora, poi le righe divise per portata, con le varianti
+// Su ogni foglio: reparto, tavolo in grande, coperti/chi/ora, poi le righe divise per turno (dal secondo in su
+// con un riquadro pieno e ben visibile, vedi titoloTurno), con le varianti
 // ben staccate sotto il piatto. In fondo, cosa è andato agli altri reparti (aiuta a far uscire tutto insieme).
 export function fogliComanda(dati, conto, chi, quando, stampanti) {
   const per = new Map(), senza = [];
@@ -171,7 +184,7 @@ export function fogliComanda(dati, conto, chi, quando, stampanti) {
     PORTATE.forEach((n) => {
       const sue = rep.righe.filter((r) => (r.uscita || 1) === n);
       if (!sue.length) return;
-      if (piu) out.push({ t: perStampante(NOME_PORTATA[n]).toUpperCase(), n: true });
+      if (piu) titoloTurno(n).forEach((x) => out.push(x));
       sue.forEach((r) => righePiatto(r, r.qta).forEach((x) => out.push(x)));
       if (piu) out.push({ vuote: 1 });
     });
