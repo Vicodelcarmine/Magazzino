@@ -255,8 +255,12 @@ export async function vistaConto(env) {
       // Fuori da birre e vini: azzurro i piatti di pesce (dalla ricetta), stellina e bordo viola le specialità del menu.
       // Nel reparto «Caffè e amari» due colori: marrone la caffetteria, verde bottiglia amari e liquori.
       const dp = !cerca && reparti.repartoDiCaffe(categoriaScelta) ? reparti.dopoPasto(p) : null;
-      const colorato = vn || br || sp || dp, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
-      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+      // Nelle «Bevande»: azzurro chiaro l'acqua naturale, blu pieno la gassata, verde lime bibite e lattine, viola i
+      // calici; il vino sfuso ha i colori del vino (paglierino il bianco, bordeaux il rosso).
+      const bv = !cerca && reparti.repartoDiBevande(categoriaScelta) ? reparti.bevanda(p) : null;
+      const sfuso = bv === "vino" ? reparti.vino(p) : null;
+      const colorato = vn || br || sp || dp || bv, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
+      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (sfuso ? " vino-" + sfuso : bv ? " bere-" + bv : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : "") },
         // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
         // nella comanda): il resto del riquadro continua ad aggiungere. Sta dentro il nome, a destra, e il testo gli

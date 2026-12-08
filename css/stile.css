@@ -593,6 +593,15 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.dopo-caffe { border-color: #d6b38a; border-width: 2px; background: #6b4423; }
 .piatto-tasto.dopo-amaro { border-color: #5eead4; border-width: 2px; background: #0f5d55; }
 .piatto-tasto.dopo-caffe strong, .piatto-tasto.dopo-amaro strong { color: #fff; }
+/* Bevande: acqua naturale azzurro chiaro, gassata blu pieno; bibite e lattine verde lime; calici viola; vino sfuso
+   non bianco né rosso bordeaux tenue. Il vino sfuso bianco e rosso usa vino-bianco / vino-rosso qui sopra. */
+.piatto-tasto.bere-acqua-naturale { border-color: #bae6fd; border-width: 2px; background: rgba(125,211,252, 0.30); }
+.piatto-tasto.bere-acqua-gassata { border-color: #93c5fd; border-width: 2px; background: #1d5fd0; }
+.piatto-tasto.bere-lattina { border-color: #bef264; border-width: 2px; background: #3f6b12; }
+.piatto-tasto.bere-calice { border-color: #d8b4fe; border-width: 2px; background: #6b2fb3; }
+.piatto-tasto.bere-vino { border-color: #a0605a; border-width: 2px; background: rgba(99,48,47, 0.45); }
+.piatto-tasto[class*="bere-"] strong { color: #fff; }
+.piatto-tasto[class*="bere-"].manca { border-color: #ff5a4f; background: #3a1512; }
 .piatto-tasto.dopo-caffe.manca, .piatto-tasto.dopo-amaro.manca { border-color: #ff5a4f; background: #3a1512; }
 /* Il resto del menu: i piatti di pesce sono PIENI, azzurro mare, e stanno in un blocco loro sotto quelli di terra.
    Le specialità non hanno un colore: solo la stellina, dentro il blocco a cui appartengono. */
