@@ -350,16 +350,27 @@ export function scontabiliDi(ristorante) {
   if (typeof v === "string") { try { v = JSON.parse(v || "[]"); } catch (e) { v = []; } }
   return Array.isArray(v) && v.length ? new Set(v.map(minuscolo)) : null;
 }
-// Finché il titolare non le ha scelte: si scontano i piatti (dolci compresi), non ciò che dal nome è da bere o un'aggiunta.
+// DIVIETO FISSO (deciso dal titolare l'8/12/2026): ciò che è da bere e le aggiunte non si scontano MAI, qualunque cosa
+// sia spuntata in Sala → Sconti e qualunque cosa si provi a fare a mano. Si riconoscono dal nome della categoria.
+export function categoriaMaiScontata(categoria) {
+  return /alcol|bevand|bibit|liquor|caff|birr|vin[oi]|cocktail|drink|spumant|aggiunt|(^|[^a-z])(acqu|amar[oi]|digestiv)/.test(minuscolo(categoria));
+}
+// Fra le altre categorie decide il titolare; finché non ha scelto si scontano tutti i piatti (dolci compresi), non le conserve.
 export function categoriaScontabile(categoria, scontabili) {
   const k = minuscolo(categoria);
+  if (!k || categoriaMaiScontata(k)) return false;
   if (scontabili) return scontabili.has(k);
-  return !!k && !/alcol|bevand|bibit|liquor|caff|birr|vin[oi]|cocktail|aggiunt|conserv/.test(k);
+  return !/conserv/.test(k);
 }
+// Una riga che non entra mai negli sconti: una bevanda, un'aggiunta o una specialità (la stellina). Vale il divieto fisso:
+// nemmeno una scelta a mano del cassiere, anche già scritta nel registro, la fa scontare.
+export function rigaMaiScontata(r) { return r.speciale === true || categoriaMaiScontata(r.categoria); }
 export function impostazioniConto(ristorante) { return { coperto: prezzoCoperto(ristorante), scontabili: scontabiliDi(ristorante) }; }
-// Questo piatto entra nello sconto? Di regola: categoria scontabile, non baby, non specialità. Il cassiere può
-// decidere a mano il contrario, riga per riga (r.scontata vero/falso), e vale la sua scelta.
+// Questo piatto entra nello sconto? Prima il divieto fisso (bevande, aggiunte, specialità: mai). Poi, di regola:
+// categoria scontabile e non baby. Sugli altri piatti il cassiere può decidere a mano il contrario, riga per riga
+// (r.scontata vero/falso), e vale la sua scelta.
 export function rigaScontata(r, scontabili) {
+  if (rigaMaiScontata(r)) return false;
   if (r.scontata === true || r.scontata === false) return r.scontata;
   return r.baby !== true && r.speciale !== true && categoriaScontabile(r.categoria, scontabili);
 }

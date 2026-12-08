@@ -410,6 +410,10 @@ function foglioSconto(c, opz) {
       fai(null);
     }
     function piatto(r) {
+      // Bevande, aggiunte e specialità: divieto fisso, la riga si vede ma non si tocca.
+      if (regole.rigaMaiScontata(r)) return h("div", { class: "riga-scelta", "aria-disabled": "true", style: "opacity: .6" },
+        h("span", { class: "nome-riga" }, h("strong", {}, regole.paganti(r) + " × " + r.nome), h("span", { class: "nota" }, "prezzo pieno · " + (r.speciale === true ? "specialità" : "bevanda") + ": non si sconta mai")),
+        h("span", { class: "numero" }, euro(regole.totaleRiga(r))));
       const si = regole.rigaScontata(r, imp.scontabili), aMano = r.scontata === true || r.scontata === false;
       return h("button", { type: "button", class: "riga-scelta" + (si ? " scelta-tutta" : ""), "aria-pressed": si ? "true" : "false",
         onclick: () => conPermesso("sconti", (si ? "Togliere dallo sconto " : "Scontare ") + r.nome, (a) =>
@@ -439,7 +443,7 @@ function foglioSconto(c, opz) {
           h("div", { class: "azioni" }, h("button", { type: "button", class: "pericolo", onclick: () =>
             scrivi(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)) }, "Togli lo sconto")),
           h("h4", {}, "Su quali piatti"),
-          h("p", { class: "nota" }, "In verde i piatti scontati. Bevande, coperto, aggiunte, baby e specialità restano fuori da soli; toccando un piatto lo cambi a mano."),
+          h("p", { class: "nota" }, "In verde i piatti scontati. Bevande, coperto, aggiunte e specialità non si scontano mai. Gli altri piatti (anche le baby, che restano fuori da sole) si cambiano a mano toccandoli."),
           h("div", { class: "scelte" }, c.righe.filter((r) => regole.paganti(r) > 0).map(piatto))] : null));
     }
     ridisegna();
