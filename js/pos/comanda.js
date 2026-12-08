@@ -253,8 +253,10 @@ export async function vistaConto(env) {
       // Nel reparto delle birre anche le bottiglie prendono il colore del loro tipo (più leggero di quello delle spine).
       const br = !cerca && !sp && reparti.repartoDiBirre(categoriaScelta) ? reparti.birra(p) : null;
       // Fuori da birre e vini: azzurro i piatti di pesce (dalla ricetta), stellina e bordo viola le specialità del menu.
-      const colorato = vn || br || sp, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
-      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+      // Nel reparto «Caffè e amari» due colori: marrone la caffetteria, verde bottiglia amari e liquori.
+      const dp = !cerca && reparti.repartoDiCaffe(categoriaScelta) ? reparti.dopoPasto(p) : null;
+      const colorato = vn || br || sp || dp, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
+      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : "") },
         // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
         // nella comanda): il resto del riquadro continua ad aggiungere. Sta dentro il nome, a destra, e il testo gli

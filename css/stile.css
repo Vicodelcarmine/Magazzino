@@ -559,8 +559,11 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .griglia-piatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .5rem; }
 .piatto-tasto { display: grid; gap: .15rem; text-align: left; min-height: 4rem; align-content: center; border-radius: 12px; }
 /* un piatto a cui, secondo il magazzino, manca un ingrediente: rosso, ma si può ordinare lo stesso */
-.piatto-tasto { position: relative; }
-.piatto-tasto strong { font-size: 1.12rem; line-height: 1.2; overflow-wrap: break-word; }
+/* la colonna non si allarga oltre il riquadro: una parola sola troppo lunga va a capo invece di uscire dal bordo */
+.piatto-tasto { position: relative; grid-template-columns: minmax(0, 1fr); }
+/* Scritta grande (i nomi in cassa ora sono corti): il riquadro resta delle sue misure, cresce solo il carattere. */
+.piatto-tasto strong { font-size: 1.28rem; line-height: 1.12; overflow-wrap: break-word; }
+@media (max-width: 699px) { .piatto-tasto strong { font-size: 1.24rem; } }
 .piatto-tasto:active { transform: scale(.97); }
 .piatto-tasto.manca { border-color: #ff5a4f; background: #3a1512; }
 /* Birre: un colore per tipo (lager oro, rossa ramata, IPA verde luppolo, blanche azzurra). Alla spina la piccola è
@@ -586,6 +589,11 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .piatto-tasto.vino-bianco { border-color: #e9dc8f; border-width: 2px; background: rgba(233,220,143, 0.24); }
 .piatto-tasto.vino-rosso { border-color: #a0605a; border-width: 2px; background: rgba(99,48,47, 0.7); }
 .piatto-tasto.vino-bianco.manca, .piatto-tasto.vino-rosso.manca { border-color: #ff5a4f; }
+/* Caffè e amari: marrone caffè la caffetteria, verde bottiglia amari e liquori. Colori pieni, senza color-mix. */
+.piatto-tasto.dopo-caffe { border-color: #d6b38a; border-width: 2px; background: #6b4423; }
+.piatto-tasto.dopo-amaro { border-color: #5eead4; border-width: 2px; background: #0f5d55; }
+.piatto-tasto.dopo-caffe strong, .piatto-tasto.dopo-amaro strong { color: #fff; }
+.piatto-tasto.dopo-caffe.manca, .piatto-tasto.dopo-amaro.manca { border-color: #ff5a4f; background: #3a1512; }
 /* Il resto del menu: i piatti di pesce sono PIENI, azzurro mare, e stanno in un blocco loro sotto quelli di terra.
    Le specialità non hanno un colore: solo la stellina, dentro il blocco a cui appartengono. */
 .piatto-tasto.pesce { background: #0b84a8; border-color: #7dd3fc; border-width: 2px; }
@@ -620,7 +628,7 @@ nav.categorie .reparto-tasto { scroll-snap-align: start; }
 .gruppo-aggiunte .titolo-gruppo { margin: 0 0 .35rem; font-weight: 800; color: var(--gruppo); }
 .griglia-aggiunte { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.2rem, 1fr)); gap: .45rem; }
 .tasto-aggiunta { min-height: 3.4rem; padding: .4rem .5rem; border-radius: 12px; border: 2px solid var(--gruppo); background: rgba(var(--gruppo-rgb), 0.16);
-  font-weight: 700; font-size: .95rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+  font-weight: 800; font-size: 1.2rem; line-height: 1.1; text-align: center; overflow-wrap: break-word; }
 .tasto-aggiunta.messa { background: var(--gruppo); color: #0b1220; box-shadow: 0 0 0 3px rgba(var(--gruppo-rgb), 0.45); }
 .tasto-aggiunta { display: grid; align-content: center; justify-items: center; gap: .15rem; }
 .tasto-aggiunta.manca { border-color: #ff5a4f; background: #3a1512; }

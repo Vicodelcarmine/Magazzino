@@ -143,10 +143,19 @@ export function vino(p) {
   return null;
 }
 export const repartoDiVini = (reparto) => /vin[oi]/.test(semplice(reparto));
+// Nel reparto «Caffè e amari»: che cos'è? «caffe» = la caffetteria (caffè, decaffeinato, orzo, ginseng, cappuccino,
+// tè, tisane), «amaro» = tutto il resto (amari, grappe, limoncello, liquori). Si guarda il nome VERO: quello corto
+// («Montenegro») non dice più niente.
+export function dopoPasto(p) {
+  return /caff|decaf|\bdeca\b|orzo|ginseng|cappucc|espress|macchiat|marocchin|\bthe\b|\bte\b|tisan|camomill|infus|cioccolat|\blatte\b/.test(semplice(p && p.nome)) ? "caffe" : "amaro";
+}
+export const repartoDiCaffe = (reparto) => /caff/.test(semplice(reparto)) && /amar/.test(semplice(reparto));
 // I piatti di un reparto nell'ordine in cui si mostrano. Di solito: prima le spine, poi il resto per nome.
+// Nel reparto «Caffè e amari»: prima la caffetteria, poi gli amari.
 // Nel reparto dei vini: prima i bianchi, poi i rossi, poi gli altri, ognuno per nome.
 export function inOrdine(piatti, reparto) {
-  const vini = repartoDiVini(reparto), posto = (p) => { const v = vino(p); return v === "bianco" ? 0 : v === "rosso" ? 1 : 2; };
+  const vini = repartoDiVini(reparto) || repartoDiCaffe(reparto);
+  const posto = repartoDiCaffe(reparto) ? (p) => (dopoPasto(p) === "caffe" ? 0 : 1) : (p) => { const v = vino(p); return v === "bianco" ? 0 : v === "rosso" ? 1 : 2; };
   return (piatti || []).slice().sort((a, b) => {
     const x = spina(a), y = spina(b);
     if (x && y) return x.ordine - y.ordine;
