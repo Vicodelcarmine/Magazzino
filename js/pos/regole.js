@@ -197,6 +197,14 @@ export function togliUnaDelPiatto(bozza, piattoId) {
   const liscia = sue.filter((r) => !(r.senza || []).length && !(r.aggiunte || []).length && !r.baby && !r.nota).pop();
   return staccaUna(bozza, liscia || sue[sue.length - 1]);
 }
+// Tocco lungo su un piatto che è GIÀ nella comanda da inviare: quale riga si apre per aggiunte e modifiche.
+// Quella dell'ultima porzione messa (chiaveUltima = la chiaveRiga dell'ultima riga toccata di quel piatto); se non
+// si sa o non c'è più, l'ultima riga di quel piatto. null = il piatto non è nella comanda: se ne apre una nuova.
+export function rigaDaModificare(bozza, piattoId, chiaveUltima) {
+  const sue = (bozza || []).filter((r) => r.piatto_id === piattoId);
+  if (!sue.length) return null;
+  return (chiaveUltima && sue.filter((r) => chiaveRiga(r) === chiaveUltima).pop()) || sue[sue.length - 1];
+}
 // La bozza divisa per portata, nell'ordine in cui le righe sono state messe.
 export function perPortata(bozza) {
   return PORTATE.map((n) => ({ portata: n, nome: NOME_PORTATA[n], righe: (bozza || []).filter((r) => (r.uscita || 1) === n) })).filter((g) => g.righe.length);
