@@ -264,6 +264,37 @@ export async function vistaConto(env) {
   const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off" });
   campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaPiatti(); });
 
+  // Col dito di traverso sulla lista dei piatti si passa al reparto accanto: verso sinistra il successivo, verso destra
+  // il precedente (come sfogliare). Ai due capi ci si ferma. Deve essere un gesto netto e orizzontale: scorrere la lista
+  // in su e in giù, o toccare un piatto, non cambia reparto. Mentre si cerca non vale (non c'è un reparto acceso).
+  function repartoAccanto(passo) {
+    if (cerca) return;
+    const k = categorie[categorie.indexOf(categoriaScelta) + passo];
+    if (!k) return;
+    categoriaScelta = k;
+    disegnaPiatti();
+    zonaPiatti.scrollTop = 0;
+    // La lista entra dal lato da cui arriva, così si capisce da che parte si è andati.
+    zonaPiatti.classList.remove("entra-da-destra", "entra-da-sinistra");
+    void zonaPiatti.offsetWidth;
+    zonaPiatti.classList.add(passo > 0 ? "entra-da-destra" : "entra-da-sinistra");
+    // Il tasto del reparto acceso deve vedersi nella striscia in alto, anche se era fuori schermo.
+    const acceso = zonaCategorie.querySelector(".qui");
+    if (acceso) zonaCategorie.scrollLeft = Math.max(0, acceso.offsetLeft - zonaCategorie.offsetLeft - (zonaCategorie.clientWidth - acceso.offsetWidth) / 2);
+  }
+  let parte = null;
+  zonaPiatti.addEventListener("touchstart", (ev) => {
+    parte = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() } : null;
+  }, { passive: true });
+  zonaPiatti.addEventListener("touchcancel", () => { parte = null; }, { passive: true });
+  zonaPiatti.addEventListener("touchend", (ev) => {
+    if (!parte) return;
+    const dito = ev.changedTouches[0], dx = dito.clientX - parte.x, dy = dito.clientY - parte.y, durata = Date.now() - parte.t;
+    parte = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || durata > 700) return;
+    repartoAccanto(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
   // ----- ciò che è già partito -----
   function togliInviata(r) {
     const restano = r.qta - r.tolte - (r.pagate || 0);   // ciò che è già stato pagato non si toglie più

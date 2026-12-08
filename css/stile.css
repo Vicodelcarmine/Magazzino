@@ -498,6 +498,13 @@ div.riga-scelta { border: 1px dashed var(--bordo); }
 .col-piatti > input, .col-piatti > nav { flex: 0 0 auto; }
 .col-piatti { display: flex; flex-direction: column; gap: .6rem; min-height: 0; }
 .col-piatti .griglia-piatti { flex: 1 1 auto; overflow-y: auto; align-content: start; grid-auto-rows: max-content; min-height: 0; padding-bottom: .8rem; overscroll-behavior: contain; }
+/* Col dito di traverso sulla lista si cambia reparto (vedi comanda.js): al browser resta solo lo scorrimento in su e in giù. */
+.col-piatti .griglia-piatti { touch-action: pan-y; }
+.griglia-piatti.entra-da-destra { animation: entra-da-destra .18s ease-out; }
+.griglia-piatti.entra-da-sinistra { animation: entra-da-sinistra .18s ease-out; }
+@keyframes entra-da-destra { from { transform: translateX(2.2rem); opacity: .35; } to { transform: none; opacity: 1; } }
+@keyframes entra-da-sinistra { from { transform: translateX(-2.2rem); opacity: .35; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .griglia-piatti.entra-da-destra, .griglia-piatti.entra-da-sinistra { animation: none; } }
 .col-comanda { overflow-y: auto; min-height: 0; padding-bottom: 1rem; overscroll-behavior: contain; }
 .col-comanda .riga-comanda { flex-wrap: wrap; }
 .col-comanda .riga-comanda .nome-riga { flex-basis: 9rem; }
