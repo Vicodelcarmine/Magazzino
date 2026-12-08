@@ -189,7 +189,7 @@ export function fogliComanda(dati, conto, chi, quando, stampanti) {
     reparti.filter((x) => x !== rep).forEach((x) => {
       const loro = x.righe.filter((r) => turnoDi(r) === n);
       if (!loro.length) return;
-      out.push({ t: perStampante(x.stampante.nome).toUpperCase() + ", stesso turno:" });
+      out.push({ t: perStampante(x.stampante.nome).toUpperCase() + ":" });
       loro.forEach((r) => out.push({ t: " " + r.qta + " " + perStampante(r.nome) }));
     });
     const persi = senza.filter((r) => turnoDi(r) === n);
