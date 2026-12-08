@@ -89,7 +89,9 @@ export async function vistaConto(env) {
       baby: ingredienti.some((a) => vero(a.baby_intero)), aggiunte: aggiunte, gruppi: gruppi };
   }
 
-  async function modificaRiga(riga) {
+  // daPiatto = vero quando si arriva dal tocco lungo sul riquadro del piatto: la riga è una porzione NUOVA che nella
+  // comanda non c'è ancora; ci entra solo con «Fatto» (chiudendo il foglio non succede niente).
+  async function modificaRiga(riga, daPiatto) {
     const piatto = piatti.find((p) => p.id === riga.piatto_id);
     if (!piatto) return;
     let p;
@@ -152,7 +154,8 @@ export async function vistaConto(env) {
           zonaIngr] : null,
         h("h4", {}, "Nota"), nota,
         h("div", { class: "azioni" },
-          h("button", { type: "button", class: "pericolo", onclick: () => { const altre = resto(); env.chiudiFoglio(); cambiaBozza(altre); } }, piu && !st.tutte ? "Togline una" : "Togli la riga"))));
+          daPiatto ? h("button", { type: "button", onclick: () => env.chiudiFoglio() }, "Annulla")
+            : h("button", { type: "button", class: "pericolo", onclick: () => { const altre = resto(); env.chiudiFoglio(); cambiaBozza(altre); } }, piu && !st.tutte ? "Togline una" : "Togli la riga"))));
     }
     ridisegna();
     const velo = env.foglio(riga.nome + (piu ? " × " + riga.qta : ""), corpo);
@@ -203,12 +206,32 @@ export async function vistaConto(env) {
     zonaBozza.replaceChildren(bozza.length ? h("div", { class: "bozza" },
       h("h3", {}, "Da inviare", h("span", { class: "numero" }, euro(totale))),
       regole.perPortata(bozza).map((g) => [h("h4", { class: "portata turno-" + g.portata }, g.nome), h("ul", { class: "lista" }, g.righe.map(riga))]),
-      errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti per comporre la comanda."));
+      errore, tasto) : h("p", { class: "nota" }, "Tocca i piatti per comporre la comanda. Tieni premuto un piatto per aggiunte e modifiche."));
     barra.replaceChildren(
       h("strong", {}, pezzi ? "Da inviare: " + pezzi + (pezzi === 1 ? " piatto" : " piatti") : "Conto del tavolo"),
       h("span", { class: "numero" }, euro(pezzi ? totale : (env.totale != null ? env.totale : c.totale))),
       h("span", { class: "freccia", "aria-hidden": "true" }, "▴"));
     barra.classList.toggle("piena", pezzi > 0);
+  }
+
+  // Tocco lungo sul riquadro di un piatto (o tasto destro): si apre subito il foglio di aggiunte, ingredienti da
+  // togliere, portata e nota per UNA porzione nuova, senza passare dalla comanda «Da inviare». Il tocco breve resta
+  // quello di sempre (ne aggiunge uno liscio). Se il dito si sposta (si sta scorrendo la lista o cambiando reparto)
+  // il tocco lungo non parte; il tocco che segue un tocco lungo non conta.
+  function conToccoLungo(nodo, breve, lungo) {
+    let timer = null, fatto = false, da = null;
+    const via = () => { clearTimeout(timer); timer = null; };
+    nodo.addEventListener("pointerdown", (ev) => {
+      fatto = false; via();
+      if (ev.target && ev.target.closest && ev.target.closest(".quanti")) return;   // il bollino «togline uno» resta com'è
+      da = { x: ev.clientX, y: ev.clientY };
+      timer = setTimeout(() => { fatto = true; timer = null; lungo(); }, 500);
+    });
+    nodo.addEventListener("pointermove", (ev) => { if (timer && da && Math.abs(ev.clientX - da.x) + Math.abs(ev.clientY - da.y) > 12) via(); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((e) => nodo.addEventListener(e, via));
+    nodo.addEventListener("contextmenu", (ev) => { ev.preventDefault(); if (!fatto) { via(); fatto = true; lungo(); } });
+    nodo.addEventListener("click", (ev) => { if (fatto) { fatto = false; ev.preventDefault(); return; } breve(); });
+    return nodo;
   }
 
   function disegnaPiatti() {
@@ -225,10 +248,8 @@ export async function vistaConto(env) {
       const br = !cerca && !sp && reparti.repartoDiBirre(categoriaScelta) ? reparti.birra(p) : null;
       // Fuori da birre e vini: azzurro i piatti di pesce (dalla ricetta), stellina e bordo viola le specialità del menu.
       const colorato = vn || br || sp, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
-      return h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
-        "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : ""), onclick: () => {
-        cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo })));
-      } },
+      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+        "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : "") },
         // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
         // nella comanda): il resto del riquadro continua ad aggiungere. Sta dentro il nome, a destra, e il testo gli
         // gira intorno: così il nome non si stringe più del necessario.
@@ -238,7 +259,9 @@ export async function vistaConto(env) {
           stella ? h("span", { class: "stella", "aria-label": "specialità" }, "★ ") : null, reparti.nomeCassa(p)),
         // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
         p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
-        mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null);
+        mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null),
+        () => cambiaBozza(regole.aggiungiAllaBozza(bozza, regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }))),
+        () => modificaRiga(regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }), true));
     };
     // Le spine stanno in cima, a coppie: ogni tipo su una riga sua, la piccola a sinistra e la media a destra,
     // su ogni schermo. Se a un tipo manca una misura, il suo posto resta vuoto: le colonne non si sfalsano.
