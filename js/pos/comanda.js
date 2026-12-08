@@ -26,6 +26,8 @@ export function salvaBozza(contoId, righe) {
 
 // La categoria e la ricerca restano quelle scelte mentre si passa da un tavolo all'altro.
 let categoriaScelta = null;
+// L'elenco dei piatti già inviati sta chiuso in una tendina: chi l'ha aperta la ritrova aperta finché non la richiude.
+let inviateAperte = false;
 // L'ultimo conto «a quali piatti manca un ingrediente» (vedi vistaConto).
 let memoMerce = { ristorante: null, eventi: -1, quando: 0, mappa: new Map() };
 
@@ -360,8 +362,14 @@ export async function vistaConto(env) {
     return [h("span", { class: "bollo rifiutato" }, "🖨 NON stampata: " + rotti.map((f) => f.stampante).join(", ")),
       h("button", { type: "button", class: "pericolo", onclick: () => ristampa(rotti) }, "Ristampa")];
   }
-  const inviate = c.righe.length ? [
-    h("h3", {}, "Già inviate", h("span", { class: "numero" }, euro(c.totale))),
+  // Il riepilogo di ciò che è già partito sta in una tendina CHIUSA: una riga sola con quanti piatti e quanto, così
+  // il conto con sconti, abbuoni e incasso resta a portata di dito senza scorrere. Si apre toccandola. Se una comanda
+  // (o una portata chiamata) non è uscita in stampa la tendina si apre da sola: quell'avviso non deve restare nascosto.
+  const pezziInviati = c.righe.reduce((n, r) => n + Math.max(0, r.qta - r.tolte), 0);
+  const nonStampata = comande.some((righe) => righe && stampa.esitoDi(righe[0].evento_id, coda).stato === "errore")
+    || c.chiamate.some((x) => stampa.esitoDi(x.evento_id, coda).stato === "errore");
+  const inviate = c.righe.length ? h("details", Object.assign({ class: "tendina inviate", ontoggle: (ev) => { if (!nonStampata) inviateAperte = ev.currentTarget.open; } }, inviateAperte || nonStampata ? { open: "" } : {}),
+    h("summary", {}, h("strong", {}, "Già inviate"), h("span", { class: "nota" }, pezziInviati + (pezziInviati === 1 ? " piatto" : " piatti") + (nonStampata ? " · 🖨 una stampa non è uscita" : "")), h("span", { class: "numero" }, euro(c.totale))),
     comande.map((righe, n) => (righe ? [
       h("p", { class: "nota dose" }, "Comanda " + n + " · " + ora(righe[0].inviata_il) + " · " + (righe[0].inviata_da || "?"), segnoStampa(righe[0].evento_id)),
       h("ul", { class: "lista" }, righe.map((r) => {
@@ -377,8 +385,7 @@ export async function vistaConto(env) {
           restano - (r.pagate || 0) > 0 ? h("button", { type: "button", class: "leggero", onclick: () => togliInviata(r) }, "Togli") : null);
       }))] : null)),
     // Le portate già chiamate, e se il loro foglio è uscito.
-    c.chiamate.map((x) => h("p", { class: "nota dose" }, "▶ " + regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il) + " · " + (x.da || "?"), segnoStampa(x.evento_id))),
-  ] : null;
+    c.chiamate.map((x) => h("p", { class: "nota dose" }, "▶ " + regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il) + " · " + (x.da || "?"), segnoStampa(x.evento_id)))) : null;
 
   disegnaBozza();
   disegnaPiatti();

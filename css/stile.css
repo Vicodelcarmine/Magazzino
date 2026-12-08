@@ -524,6 +524,12 @@ div.riga-scelta { border: 1px dashed var(--bordo); }
   .comanda-corpo.aperta .barra-comanda .freccia { transform: rotate(180deg); }
 }
 /* la comanda */
+/* il riepilogo dei piatti già inviati: una tendina, chiusa di serie (vedi comanda.js) */
+details.tendina.inviate { margin: 0 0 1rem; }
+details.tendina.inviate > summary { cursor: pointer; min-height: 3rem; }
+details.tendina.inviate > summary strong { text-transform: none; }
+details.tendina.inviate > summary .numero { margin-left: auto; font-weight: 700; }
+details.tendina.inviate > p, details.tendina.inviate > ul { margin-left: .7rem; margin-right: .7rem; }
 .bozza { border: 2px solid var(--accento); border-radius: var(--raggio); padding: .7rem; margin-bottom: 1rem; background: var(--carta); }
 .bozza h3, .pos-pagina main > h3 { display: flex; align-items: baseline; gap: .6rem; margin-top: .2rem; }
 .riga-comanda { display: flex; align-items: center; gap: .5rem; flex-wrap: nowrap; }
