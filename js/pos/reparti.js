@@ -100,7 +100,7 @@ export function gruppoAggiunta(nome, categoriaArticolo) {
 }
 // Le aggiunte divise nei gruppi, ognuno in ordine alfabetico; i gruppi vuoti non ci sono. gruppoDi(a) → id del gruppo.
 export function aggiunteInGruppi(aggiunte, gruppoDi) {
-  return GRUPPI_AGGIUNTE.map((g) => Object.assign({}, g, { voci: (aggiunte || []).filter((a) => gruppoDi(a) === g.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it")) }))
+  return GRUPPI_AGGIUNTE.map((g) => Object.assign({}, g, { voci: (aggiunte || []).filter((a) => gruppoDi(a) === g.id).sort((a, b) => nomeCassa(a).localeCompare(nomeCassa(b), "it")) }))
     .filter((g) => g.voci.length);
 }
 

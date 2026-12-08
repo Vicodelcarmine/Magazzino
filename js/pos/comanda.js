@@ -134,7 +134,7 @@ export async function vistaConto(env) {
           h("div", { class: "griglia-aggiunte" }, g.voci.map((a) => { const messa = st.aggiunte.has(a.id), finita = senzaMerce.has(a.id);
             return h("button", { type: "button", class: "tasto-aggiunta" + (messa ? " messa" : "") + (finita ? " manca" : ""), "aria-pressed": messa ? "true" : "false",
               "aria-label": a.nome + (finita ? ", secondo il magazzino è finita" : ""), onclick: () => gira(st.aggiunte, a.id) },
-              h("span", {}, (messa ? "✓ " : "") + a.nome), finita ? h("span", { class: "manca-cosa" }, "manca") : null); })))),
+              h("span", {}, (messa ? "✓ " : "") + reparti.nomeCassa(a)), finita ? h("span", { class: "manca-cosa" }, "manca") : null); })))),
         tolti.length || messi.length ? null : h("span", { class: "nota" }, "Nessun ingrediente così.")].filter(Boolean));
     }
     campoIngr.addEventListener("input", () => { cercaIngr = campoIngr.value.trim(); disegnaIngredienti(); });

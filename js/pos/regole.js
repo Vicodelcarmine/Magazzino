@@ -171,7 +171,9 @@ export function rigaDaPiatto(piatto, opz) {
     prezzo: baby ? soldi(listino * quota) : soldi(listino), qta: Math.max(1, Math.round(Number(o.qta) || 1)),
     senza: (o.senza || []).map((x) => ({ id: x.id, nome: x.nome })),
     baby: baby,
-    aggiunte: (o.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id || a.id, nome: a.nome, prezzo: soldi(a.prezzo != null ? a.prezzo : a.prezzo_listino) })),
+    // Anche le aggiunte hanno il nome corto (cassa e cucina) e quello vero (preconto), come i piatti.
+    aggiunte: (o.aggiunte || []).map((a) => { const corto = nomeCassa(a), intero = String(a.nome || "");
+      return { piatto_id: a.piatto_id || a.id, nome: corto, nome_intero: a.piatto_id ? a.nome_intero || "" : (corto !== intero ? intero : ""), prezzo: soldi(a.prezzo != null ? a.prezzo : a.prezzo_listino) }; }),
     nota: pulisci(o.nota), uscita: PORTATE.indexOf(Number(o.uscita)) >= 0 ? Number(o.uscita) : 1,
     // «di fine pasto» (caffè, amari): ordinarlo dice che il tavolo è alla fine. Lo decide la scheda del piatto.
     fine: acceso(piatto.fine_pasto),
@@ -229,7 +231,7 @@ export function datiComanda(conto, bozza, nuovoId) {
   const righe = (bozza || []).filter((r) => r && r.piatto_id && Number(r.qta) > 0).map((r) => ({
     id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, nome_intero: r.nome_intero || "", categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
-    aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, prezzo: soldi(a.prezzo) })),
+    aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, nome_intero: a.nome_intero || "", prezzo: soldi(a.prezzo) })),
     nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
   }));
   if (!righe.length) throw new Error("La comanda è vuota.");
@@ -537,7 +539,7 @@ export function righeDelConto(conto) {
   const metti = (r, qta, omaggio) => {
     if (qta <= 0) return;
     const prezzo = omaggio ? 0 : prezzoPorzione(r);
-    const nome = (r.nome_intero || r.nome) + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("") + (omaggio ? " (omaggio)" : "");
+    const nome = (r.nome_intero || r.nome) + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + (a.nome_intero || a.nome)).join("") + (omaggio ? " (omaggio)" : "");
     const k = r.piatto_id + "|" + nome + "|" + prezzo;
     if (!per.has(k)) per.set(k, { nome: nome, qta: 0, prezzo: prezzo, totale: 0, omaggio: !!omaggio });
     const g = per.get(k);

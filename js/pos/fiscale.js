@@ -67,7 +67,7 @@ function conPagamenti(out, lista, opz) {
 // Gli omaggi di un conto, col prezzo che avrebbero avuto.
 function omaggi(conto) {
   return insieme(((conto && conto.righe) || []).filter((r) => regole.offerteDi(r) > 0).map((r) => ({
-    descrizione: soloAscii((r.nome_intero || r.nome) + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + a.nome).join("")).slice(0, 38) || "Piatto",
+    descrizione: soloAscii((r.nome_intero || r.nome) + (r.baby ? " baby" : "") + (r.aggiunte || []).map((a) => " + " + (a.nome_intero || a.nome)).join("")).slice(0, 38) || "Piatto",
     quantita: regole.offerteDi(r), prezzo: regole.prezzoPorzione(r), omaggio: true })));
 }
 

@@ -9,10 +9,13 @@ const vero = (x) => x === true || x === 1;
 let fattoOra = "";
 let aperto = null;      // il reparto di cui si vedono i piatti
 let cerca = "";
+const AGGIUNTE = "➕ Aggiunte";
 
 export async function pagina(ctx, ridisegna) {
   if (!ctx.titolare) return vuoto("Solo il titolare sistema i reparti della cassa.");
-  const piatti = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato" && !vero(p.aggiunta));
+  const vivi = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato");
+  // Le aggiunte non hanno reparto (in cassa stanno nei loro quattro gruppi), ma il nome corto sì.
+  const piatti = vivi.filter((p) => !vero(p.aggiunta)), aggiunte = vivi.filter((p) => vero(p.aggiunta));
   if (!piatti.length) return vuoto("Prima servono dei piatti.");
   const messaggio = fattoOra; fattoOra = "";
   const errore = h("p", { class: "errore", role: "alert" }), lavoro = h("p", { class: "nota avviso", role: "status" });
@@ -37,12 +40,27 @@ export async function pagina(ctx, ridisegna) {
       const nuovo = regole.pulisciNome(x.campo.value), giusto = nuovo === String(x.piatto.nome || "").trim() ? "" : nuovo;   // uguale al nome vero = nessun nome corto
       if (giusto !== x.prima) daFare.push({ piatto: x.piatto, nome: giusto });
     });
+    await salvaCambi(daFare);
+  }
+  // Il nome di UN piatto o di UN'aggiunta, scritto nella sua riga qui sotto.
+  function salvaUnNome(p, testo) {
+    const nuovo = regole.pulisciNome(testo), giusto = nuovo === String(p.nome || "").trim() ? "" : nuovo;
+    return salvaCambi(giusto !== String(p.nome_cassa || "").trim() ? [{ piatto: p, nome: giusto }] : []);
+  }
+  async function salvaCambi(daFare) {
+    if (occupato) return;
+    errore.textContent = "";
     if (!daFare.length) { errore.textContent = "Non c'è niente di cambiato da salvare."; return; }
-    // Due piatti con lo stesso nome corto in cucina non si distinguono: meglio accorgersene qui.
-    const usati = new Map();
-    piatti.forEach((p) => { const cambio = daFare.find((d) => d.piatto.id === p.id); const n = (cambio ? cambio.nome : String(p.nome_cassa || "").trim()) || p.nome; const k = n.toLocaleLowerCase("it"); usati.set(k, (usati.get(k) || []).concat(p.nome)); });
-    const doppi = daFare.filter((d) => d.nome && usati.get(d.nome.toLocaleLowerCase("it")).length > 1);
-    if (doppi.length) { errore.textContent = "«" + doppi[0].nome + "» sarebbe il nome di più piatti (" + usati.get(doppi[0].nome.toLocaleLowerCase("it")).join(" / ") + "): in cucina non si distinguerebbero. Cambiane uno."; return; }
+    // Due piatti con lo stesso nome corto in cucina non si distinguono: meglio accorgersene qui. I piatti si
+    // confrontano fra loro e le aggiunte fra loro («Bufala» pizza e «Bufala» aggiunta possono convivere).
+    const doppio = (lista, cosa) => {
+      const usati = new Map();
+      lista.forEach((p) => { const cambio = daFare.find((d) => d.piatto.id === p.id); const n = (cambio ? cambio.nome : String(p.nome_cassa || "").trim()) || p.nome; const k = n.toLocaleLowerCase("it"); usati.set(k, (usati.get(k) || []).concat(p.nome)); });
+      const d = daFare.find((x) => x.nome && lista.indexOf(x.piatto) >= 0 && usati.get(x.nome.toLocaleLowerCase("it")).length > 1);
+      return d ? "«" + d.nome + "» sarebbe il nome di più " + cosa + " (" + usati.get(d.nome.toLocaleLowerCase("it")).join(" / ") + "): in cucina non si distinguerebbero. Cambiane uno." : "";
+    };
+    const sbaglio = doppio(piatti, "piatti") || doppio(aggiunte, "aggiunte");
+    if (sbaglio) { errore.textContent = sbaglio; return; }
     occupato = true;
     try {
       let n = 0;
@@ -67,28 +85,42 @@ export async function pagina(ctx, ridisegna) {
     catch (e) { errore.textContent = e.message || "Non salvato."; }
   }
   // Un piatto: toccandolo si aprono i reparti fra cui scegliere, a tasti (niente tendina).
+  // Il nome corto di quel piatto: vale per qualsiasi piatto, anche se il suo nome non è lungo.
+  const campoNome = (p) => {
+    const c = h("input", { type: "text", value: String(p.nome_cassa || "").trim(), placeholder: p.nome, maxlength: "40", autocomplete: "off", "aria-label": "Nome in cassa di " + p.nome });
+    const salva = () => salvaUnNome(p, c.value);
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); salva(); } });
+    return [h("p", { class: "nota", style: "padding: 0 .8rem" }, "Nome in cassa e sulle comande (vuoto = il suo nome):"),
+      h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("span", { class: "dose" }, c, h("button", { type: "button", class: "primario", onclick: salva }, "Salva il nome")))];
+  };
+  const bolloCorto = (p) => (String(p.nome_cassa || "").trim() ? h("span", { class: "bollo" }, "in cassa: " + String(p.nome_cassa).trim()) : null);
+  const rigaAggiunta = (p) => h("details", { class: "tendina" },
+    h("summary", {}, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"), h("span", { class: "bollo" }, "aggiunta"), bolloCorto(p)),
+    campoNome(p));
   const rigaPiatto = (p) => {
+    if (vero(p.aggiunta)) return rigaAggiunta(p);
     const suo = regole.repartoDi(p), aMano = String(p.reparto_cassa || "").trim();
     const nuovo = h("input", { type: "text", placeholder: "un reparto nuovo", "aria-label": "Reparto nuovo per " + p.nome, autocomplete: "off", maxlength: "40", class: "corto" });
     return h("details", { class: "tendina" },
       h("summary", {}, h("strong", {}, p.nome), h("span", { class: "nota" }, p.prezzo_listino != null ? euro(p.prezzo_listino) : "senza prezzo"),
-        cerca ? h("span", { class: "bollo" }, suo) : null, p.stato === "da_completare" ? h("span", { class: "bollo da_completare" }, "senza ricetta") : null),
+        cerca ? h("span", { class: "bollo" }, suo) : null, bolloCorto(p), p.stato === "da_completare" ? h("span", { class: "bollo da_completare" }, "senza ricetta") : null),
       h("p", { class: "nota", style: "padding: 0 .8rem" }, "In magazzino è in «" + (p.categoria || "Senza categoria") + "». Sposta in:"),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" },
         tutti.map((r) => h("button", { type: "button", class: r === suo ? "primario" : "", disabled: r === suo, onclick: () => sposta(p, r) }, r)),
         aMano ? h("button", { type: "button", class: "leggero", onclick: () => sposta(p, "") }, "Togli il reparto (torna alla categoria)") : null,
-        h("span", { class: "dose" }, nuovo, h("button", { type: "button", onclick: () => { const r = regole.pulisciReparto(nuovo.value); if (r) sposta(p, r); } }, "Crea e sposta"))));
+        h("span", { class: "dose" }, nuovo, h("button", { type: "button", onclick: () => { const r = regole.pulisciReparto(nuovo.value); if (r) sposta(p, r); } }, "Crea e sposta"))),
+      campoNome(p));
   };
   const reparti = regole.elenco(piatti);
   const nascosti = piatti.filter((p) => !regole.inCassa(p));
-  if (aperto != null && reparti.indexOf(aperto) < 0 && aperto !== regole.NASCOSTO) aperto = null;
-  const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off", value: cerca });
+  if (aperto != null && reparti.indexOf(aperto) < 0 && aperto !== regole.NASCOSTO && aperto !== AGGIUNTE) aperto = null;
+  const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto o un'aggiunta", "aria-label": "Cerca un piatto o un'aggiunta", autocomplete: "off", value: cerca });
   const zona = h("div", {});
   function disegnaZona() {
-    const lista = cerca ? filtra(piatti, cerca, "").slice(0, 40)
-      : aperto == null ? [] : piatti.filter((p) => regole.repartoDi(p) === aperto).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
+    const lista = cerca ? filtra(piatti.concat(aggiunte), cerca, "").slice(0, 40)
+      : aperto == null ? [] : aperto === AGGIUNTE ? aggiunte.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it")) : piatti.filter((p) => regole.repartoDi(p) === aperto).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "it"));
     zona.replaceChildren(...(cerca || aperto != null ? [h("h3", {}, cerca ? "Trovati" : aperto + " (" + lista.length + ")"),
-      lista.length ? h("div", {}, lista.map(rigaPiatto)) : h("p", { class: "nota" }, "Nessun piatto così.")] : [h("p", { class: "nota" }, "Tocca un reparto per vedere i suoi piatti, oppure cerca un piatto per nome.")]));
+      lista.length ? h("div", {}, lista.map(rigaPiatto)) : h("p", { class: "nota" }, "Nessun piatto così.")] : [h("p", { class: "nota" }, "Tocca un reparto per vedere i suoi piatti, oppure cerca un piatto per nome. Aprendo un piatto puoi spostarlo di reparto e dargli il nome corto.")]));
   }
   campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaZona(); });
   disegnaZona();
@@ -106,7 +138,7 @@ export async function pagina(ctx, ridisegna) {
       h("ul", { class: "lista", style: "padding: 0 .8rem" }, altrove.map((x) => h("li", { class: "riga" }, h("strong", {}, x.piatto.nome), h("span", { class: "nota" }, regole.repartoDi(x.piatto) + " → " + x.reparto)))),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", class: "primario", onclick: () => inBlocco(altrove, (n) => n + " piatti spostati nel reparto nuovo.") }, "Sposta questi " + altrove.length))) : null,
     h("h3", {}, "Nomi corti per la cassa"),
-    h("p", { class: "nota" }, "In cassa e sulle comande di cucina un nome corto si legge prima e non va a capo sulla carta. Il nome vero non cambia: resta nel menu, nel magazzino e sul preconto del cliente."),
+    h("p", { class: "nota" }, "In cassa e sulle comande di cucina un nome corto si legge prima e non va a capo sulla carta. Il nome vero non cambia: resta nel menu, nel magazzino e sul preconto del cliente. Per abbreviare un piatto qualsiasi o un'aggiunta, cercalo più sotto e aprilo."),
     lunghi.length ? h("details", { class: "tendina", open: "" },
       h("summary", {}, h("strong", {}, lunghi.length + (lunghi.length === 1 ? " piatto ha" : " piatti hanno") + " un nome lungo")),
       h("p", { class: "nota", style: "padding: 0 .8rem" }, "Accanto a ognuno c'è una proposta: correggila come vuoi. Se lasci il campo vuoto, quel piatto tiene il suo nome."),
@@ -118,7 +150,8 @@ export async function pagina(ctx, ridisegna) {
       h("ul", { class: "lista", style: "padding: 0 .8rem" }, conCorto.map((p) => rigaNome(p, String(p.nome_cassa || "").trim()))),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, h("button", { type: "button", onclick: () => salvaNomi(new Set(conCorto.map((p) => p.id))) }, "Salva le modifiche"))) : null,
     h("h3", {}, "In cassa oggi si vede così"),
-    h("nav", { class: "secondario" }, reparti.map((r) => h("button", { type: "button", class: !cerca && r === aperto ? "qui primario" : "", onclick: () => { aperto = r; cerca = ""; campoCerca.value = ""; ridisegna(); } },
+    h("nav", { class: "secondario" }, aggiunte.length ? h("button", { type: "button", class: !cerca && aperto === AGGIUNTE ? "qui primario" : "", onclick: () => { aperto = AGGIUNTE; cerca = ""; campoCerca.value = ""; ridisegna(); } }, AGGIUNTE + " · " + aggiunte.length) : null,
+      reparti.map((r) => h("button", { type: "button", class: !cerca && r === aperto ? "qui primario" : "", onclick: () => { aperto = r; cerca = ""; campoCerca.value = ""; ridisegna(); } },
       r + " · " + piatti.filter((p) => regole.repartoDi(p) === r).length)),
       nascosti.length ? h("button", { type: "button", class: "leggero" + (!cerca && aperto === regole.NASCOSTO ? " qui" : ""), onclick: () => { aperto = regole.NASCOSTO; cerca = ""; campoCerca.value = ""; ridisegna(); } }, regole.NASCOSTO + " · " + nascosti.length) : null),
     campoCerca, zona,
