@@ -202,6 +202,15 @@ export function quadro(conto, ristorante, coda) {
   const completo = tuttoOfferto || haUnico || (perUno.length > 0 && stato.validi.length > 0 && perUno.every((x) => !x.scontrino || x.fatto));
   return { stato: stato, unico: unico, motivoUnico: motivoUnico, perUno: perUno, haUnico: haUnico, tuttoOfferto: tuttoOfferto, completo: completo };
 }
+// Lo scontrino che può partire DA SOLO appena il conto si chiude (pagamento con carta): quello unico, e solo se non
+// c'è niente da decidere né da controllare. Altrimenti null, e si apre la finestra: conto alla romana (unico o uno per
+// uno?), uno scontrino già fatto o in corso, una richiesta finita senza sapere com'è andata, conti che non tornano.
+export function daSolo(conto, ristorante, coda) {
+  if (!acceso(ristorante) || !conto || conto.stato !== "incassato" || conto.divisione || primaDellAccensione(conto, ristorante)) return null;
+  const q = quadro(conto, ristorante, coda);
+  if (q.stato.validi.length || q.stato.inCorso.length || q.stato.daGuardare.length) return null;
+  return q.unico || null;
+}
 // I conti incassati da quando lo scontrino è acceso che non hanno ancora tutto il loro scontrino (e non hanno una
 // richiesta in corso): la sala li ricorda finché non sono a posto. incassati = giornata.incassati(…).
 export function senzaScontrino(incassati, ristorante, coda) {

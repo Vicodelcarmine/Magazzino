@@ -715,7 +715,7 @@ function disegnaIncasso(c, autorizza, opz) {
       if (regoleLettori.automatico(lettore)) return mandaAlLettore(c, lettore, p.dati, autorizza, (detto) => { errore.textContent = detto; tasto.disabled = false; });
     }
     const fai = (chiAutorizza) => {
-      if (p.chiude) { vista = "sala"; contoAperto = null; return chiudiConto(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza), c.id); }
+      if (p.chiude) { vista = "sala"; contoAperto = null; return chiudiConto(regole.evento("conto_incassato", c.id, regole.datiChiusura(c, prezzo, p.dati), chi, chiAutorizza), c.id, modo === "carta"); }
       return scrivi(regole.evento("conto_pagamento", c.id, p.dati, chi, chiAutorizza)).then((ok) => {
         if (!ok) return;
         const detto = "Segnati " + euro(regole.incassato(p.dati)) + " · " + regole.MODI[modo] + ".";
@@ -807,7 +807,7 @@ function disegnaIncasso(c, autorizza, opz) {
       modo === "amici" ? h("p", { class: "nota" }, "Offerto: resta scritto come incasso e come merce consumata, ma non andrà sullo scontrino.") : null,
       errore, somma, tasto,
       h("p", { class: "nota" }, "Ogni pagamento resta nel registro col tuo nome. " + (fiscale.acceso(ctx.ristorante)
-        ? "Chiuso il conto, la cassa ti chiede se fare lo scontrino sul registratore."
+        ? "Chiuso il conto con la carta lo scontrino parte da solo; coi contanti, o alla romana, la cassa te lo chiede."
         : "Lo scontrino fiscale, per ora, si fa ancora sulla cassa di adesso."))));
     piede();
   }
@@ -833,7 +833,7 @@ async function registraPagamentoLettore(contoId, riga, autorizza) {
   const ev = Object.assign(chiude ? regole.evento("conto_incassato", c.id, regole.datiChiusura(c, imp, pagamento), chi, autorizza)
     : regole.evento("conto_pagamento", c.id, pagamento, chi, autorizza), { id: riga.id });
   if (chiude && contoAperto === c.id) { vista = "sala"; contoAperto = null; }
-  return chiude ? chiudiConto(ev, c.id) : scrivi(ev);
+  return chiude ? chiudiConto(ev, c.id, true) : scrivi(ev);
 }
 let attesaLettore = null;
 function attendiLettore(contoId, pagamentoId, autorizza) {
@@ -873,11 +873,30 @@ function attendiLettore(contoId, pagamentoId, autorizza) {
 // La cassa non parla col registratore: mette la richiesta in coda, la centralina la manda e scrive com'è andata.
 // Tutto questo esiste solo se il titolare ha acceso «scontrino dalla cassa nuova» (magazzino → Registratore).
 async function codaFiscale(fresche) { try { return await ctx.dati.fiscale(fresche); } catch (e) { return []; } }
-// Chiude un conto e, se lo scontrino è acceso, apre subito la finestra per farlo.
-async function chiudiConto(ev, contoId) {
+// Chiude un conto e, se lo scontrino è acceso, passa allo scontrino.
+// daSolo = il conto si è chiuso con la CARTA: lo scontrino parte da solo, senza aspettare una conferma (chiesto dal
+// titolare l'08/12: col pagamento già passato sul lettore non c'è niente da decidere). Negli altri casi, o se da solo
+// non si può (conto alla romana, dove va scelto unico o uno per uno; qualcosa che non torna), si apre la finestra.
+async function chiudiConto(ev, contoId, daSolo) {
   const ok = await scrivi(ev);
-  if (ok && fiscale.acceso(ctx.ristorante)) foglioScontrino(contoId, "", true);
+  if (!ok || !fiscale.acceso(ctx.ristorante)) return ok;
+  if (daSolo) {
+    try {
+      const c = regole.conti(await ctx.dati.eventiCassa()).get(contoId);
+      const pronto = c ? fiscale.daSolo(c, ctx.ristorante, await codaFiscale(true)) : null;
+      if (pronto) { await mandaScontrino(c, pronto, "", () => foglioScontrino(contoId)); return ok; }
+    } catch (e) { return foglioScontrino(contoId, "Lo scontrino non è partito da solo: " + ((e && e.tipo === "rete") ? "manca la rete" : ((e && e.message) || "riprova")) + "."), ok; }
+  }
+  foglioScontrino(contoId, "", true);
   return ok;
+}
+// Mette in coda la richiesta di uno scontrino e apre la finestra d'attesa. Lancia se non può partire.
+async function mandaScontrino(c, scontrino, parte, tornaA) {
+  const fresca = await codaFiscale(true), no = fiscale.motivoDelNo(fresca, c.id, parte);
+  if (no) throw new Error(no);
+  const id = await fiscale.idRichiesta(c.id, parte, fiscale.tentativo(fresca, c.id, parte));
+  const riga = await ctx.dati.chiediFiscale(Object.assign({ id: id }, fiscale.richiesta(c, scontrino, parte)));
+  attendiFiscale(riga.id, tornaA);
 }
 const LOTTERIA_E_CF = false;
 const comePagato = (p) => (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p));
@@ -903,13 +922,8 @@ async function foglioScontrino(contoId, detto, subito) {
     try { s = Object.assign({}, scontrino); const l = fiscale.lotteria(lotteria.value), f = fiscale.codiceFiscale(cf.value); if (l) s.lotteria = l; if (f) s.codice_fiscale = f; }
     catch (e) { errore.textContent = e.message; return; }
     tasto.disabled = true;   // due tocchi veloci non fanno due scontrini
-    try {
-      const fresca = await codaFiscale(true), no = fiscale.motivoDelNo(fresca, c.id, parte);
-      if (no) { errore.textContent = no; return foglioScontrino(contoId); }
-      const id = await fiscale.idRichiesta(c.id, parte, fiscale.tentativo(fresca, c.id, parte));
-      const riga = await ctx.dati.chiediFiscale(Object.assign({ id: id }, fiscale.richiesta(c, s, parte)));
-      attendiFiscale(riga.id, () => foglioScontrino(contoId));
-    } catch (e) { errore.textContent = e && e.tipo === "rete" ? "Senza rete la richiesta non arriva al registratore: riprova quando torna." : ((e && e.message) || "Non partita") + "."; tasto.disabled = false; }
+    try { await mandaScontrino(c, s, parte, () => foglioScontrino(contoId)); }
+    catch (e) { errore.textContent = e && e.tipo === "rete" ? "Senza rete la richiesta non arriva al registratore: riprova quando torna." : ((e && e.message) || "Non partita") + "."; tasto.disabled = false; }
   }
   const annulla = (riga) => conPermesso("annulla_incassato", "Annullare lo scontrino n. " + fiscale.numero(riga) + " (" + euro(riga.importo) + ")", () => {
     foglio("Annulla lo scontrino n. " + fiscale.numero(riga),
@@ -989,10 +1003,10 @@ function attendiFiscale(richiestaId, poi) {
           h("div", { class: "azioni colonna" }, h("button", { type: "button", class: "primario", onclick: () => { chiudiFoglio(); if (poi) poi(); else disegna(); } }, incerto ? "Ho guardato: torna indietro" : "Torna indietro (per riprovare)")));
         return;
       }
-      sotto.replaceChildren(
+      sotto.replaceChildren(...[
         Date.now() - cominciato > 20000 ? h("p", { class: "nota avviso" }, "Ci sta mettendo molto: controlla che il computer della centralina nel locale sia acceso.") : null,
         h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => { ferma(); chiudiFoglio(); disegna(); } }, "Chiudi questa finestra e continua a lavorare")),
-        h("p", { class: "nota" }, "La richiesta va avanti lo stesso: la ritrovi in sala, in alto."));
+        h("p", { class: "nota" }, "La richiesta va avanti lo stesso: la ritrovi in sala, in alto.")].filter(Boolean));
     } catch (e) { /* un giro a vuoto: si riprova */ } finally { occupato = false; }
   }
   guarda();
