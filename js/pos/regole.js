@@ -123,6 +123,8 @@ export const EVENTI = {
   sconto_messo: "Sconto messo sul conto",
   sconto_tolto: "Sconto tolto dal conto",
   riga_sconto: "Piatto scontato o no, deciso a mano",
+  abbuono_messo: "Abbuono in euro messo sul conto",
+  abbuono_tolto: "Abbuono tolto dal conto",
   riga_offerta: "Omaggio",
   riga_non_offerta: "Omaggio tolto",
   prenotazione_abbinata: "Prenotazione abbinata al tavolo",
@@ -250,7 +252,7 @@ export function conti(eventi) {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
         stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0,
-        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, prenotazione: null, buoni: [], pagamentiLettore: [] });
+        divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, abbuono: null, prenotazione: null, buoni: [], pagamentiLettore: [] });
       return;
     }
     const c = per.get(e.conto_id);
@@ -287,6 +289,10 @@ export function conti(eventi) {
       c.sconto = nuovo.percento > 0 ? nuovo : null;
     }
     else if (e.tipo === "sconto_tolto") c.sconto = null;
+    // L'abbuono: una cifra in euro tolta dal totale (il «prezzo tondo» per il cliente abituale). Uno solo per conto:
+    // metterne un altro sostituisce il primo. Sta accanto allo sconto in percentuale, non al suo posto.
+    else if (e.tipo === "abbuono_messo") { const n = soldi(d.importo); c.abbuono = n > 0 ? { importo: n, da: e.persona_nome || "", il: e.avvenuto_il } : null; }
+    else if (e.tipo === "abbuono_tolto") c.abbuono = null;
     else if (e.tipo === "prenotazione_abbinata") c.prenotazione = Object.assign({}, d, { da: e.persona_nome || "", il: e.avvenuto_il });
     else if (e.tipo === "prenotazione_tolta") { if (c.prenotazione && (!d.id || String(c.prenotazione.id) === String(d.id))) c.prenotazione = null; }
     else if (e.tipo === "buono_usato") { if (!c.buoni.some((b) => b.codice === d.codice)) c.buoni.push({ tipo: d.tipo, codice: d.codice, testo: d.testo || "", agente: d.agente || "", da: e.persona_nome || "", il: e.avvenuto_il }); }
@@ -400,21 +406,51 @@ export function scontoDelConto(conto, imp) {
 // Il conto in cifre. Il coperto non è una riga ordinata: è prezzo × coperti del tavolo COM'È ADESSO, quindi
 // segue da solo ogni cambio (una persona in più, una in meno, zero per chi beve soltanto).
 // piatti = ciò che si paga a prezzo pieno (gli omaggi sono già fuori); totale = piatti − sconto + coperto.
+// sconto = TUTTO ciò che si toglie: lo sconto in percentuale (scontoPercento) più l'abbuono in euro (abbuono), che si
+// toglie dal totale per ultimo e non può mai portarlo sotto zero. Preconto e scontrino leggono «sconto»: una riga sola.
 export function contoInCifre(conto, imp) {
   const cop = impostazioni(imp).coperto;
   const piatti = soldi((conto && conto.totale) || 0), prezzo = Number(cop) > 0 ? soldi(cop) : 0;
   const coperti = Math.max(0, Math.round(Number(conto && conto.coperti) || 0)), coperto = soldi(prezzo * coperti);
   const sc = scontoDelConto(conto, imp);
   const omaggi = soldi(((conto && conto.righe) || []).reduce((t, r) => t + prezzoPorzione(r) * offerteDi(r), 0));
-  return { piatti: piatti, sconto: sc.importo, omaggi: omaggi, coperti: coperti, copertoPrezzo: prezzo, coperto: coperto,
-    totale: Math.max(0, soldi(piatti - sc.importo + coperto)) };
+  const prima = Math.max(0, soldi(piatti - sc.importo + coperto));
+  const abbuono = Math.min(prima, Math.max(0, soldi((conto && conto.abbuono && conto.abbuono.importo) || 0)));
+  return { piatti: piatti, sconto: soldi(sc.importo + abbuono), scontoPercento: sc.importo, abbuono: abbuono, omaggi: omaggi, coperti: coperti, copertoPrezzo: prezzo, coperto: coperto,
+    totale: soldi(prima - abbuono) };
 }
 // Lo sconto in una riga: «TheFork 50% · per 4 su 6».
 export function scontoInParole(conto) {
-  const s = conto && conto.sconto;
-  if (!s) return "";
-  const coperti = Math.max(0, Math.round(Number(conto.coperti) || 0));
-  return s.etichetta + (s.persone > 0 && coperti > s.persone ? " · per " + s.persone + " su " + coperti : "");
+  const s = conto && conto.sconto, a = conto && conto.abbuono;
+  const coperti = Math.max(0, Math.round(Number(conto && conto.coperti) || 0));
+  const pezzi = [];
+  if (s) pezzi.push(s.etichetta + (s.persone > 0 && coperti > s.persone ? " · per " + s.persone + " su " + coperti : ""));
+  if (a) pezzi.push((s ? "abbuono " : "Abbuono ") + soldi(a.importo).toFixed(2).replace(".", ",") + " €");
+  return pezzi.join(" + ");
+}
+// L'abbuono pronto da scrivere nel registro. Si dice in uno dei due modi: quanto togliere (3 €), oppure il prezzo
+// tondo che il cliente paga (70 €): in quel caso la cassa toglie la differenza da ciò che resta da pagare ADESSO.
+// La cifra tolta resta quella anche se dopo si aggiungono piatti. Deve restare qualcosa da pagare.
+export function datiAbbuono(conto, imp, togli, finale) {
+  const numero = (x) => soldi(String(x == null ? "" : x).trim().replace(",", "."));
+  const senza = contoInCifre(Object.assign({}, conto, { abbuono: null }), imp).totale, resta = Math.max(0, soldi(senza - ((conto && conto.pagato) || 0)));
+  const euroTesto = (n) => soldi(n).toFixed(2).replace(".", ",") + " €";
+  if (!(resta > 0)) throw new Error("Su questo conto non resta niente da pagare.");
+  const conFinale = String(finale == null ? "" : finale).trim() !== "", conTogli = String(togli == null ? "" : togli).trim() !== "";
+  if (conFinale && conTogli) throw new Error("Scrivi una cosa sola: quanto togliere, oppure il prezzo tondo.");
+  if (!conFinale && !conTogli) throw new Error("Scrivi quanto togliere, oppure il prezzo tondo che paga.");
+  let importo;
+  if (conFinale) {
+    const f = numero(finale);
+    if (!(f > 0)) throw new Error("Il prezzo tondo non è un numero valido.");
+    if (!(f < resta)) throw new Error("Il prezzo tondo deve essere più basso di ciò che resta da pagare (" + euroTesto(resta) + ").");
+    importo = soldi(resta - f);
+  } else {
+    importo = numero(togli);
+    if (!(importo > 0)) throw new Error("La cifra da togliere non è un numero valido.");
+    if (!(importo < resta)) throw new Error("L'abbuono deve essere più basso di ciò che resta da pagare (" + euroTesto(resta) + ").");
+  }
+  return { tavolo: conto.tavolo, importo: importo, prima: resta, dopo: soldi(resta - importo) };
 }
 // Ciò che il personale deve ricordare su questo tavolo: chi sono, cosa gli spetta, quali buoni sono stati usati.
 export function promemoria(conto) {
@@ -516,8 +552,9 @@ export function datiIncasso(conto, copertoPrezzo, modo) {
 
 // Ciò che dello sconto e degli omaggi resta scritto alla chiusura del conto.
 function scontoEOmaggi(conto, c) {
-  return { sconto: conto.sconto ? { motivo: conto.sconto.motivo, etichetta: conto.sconto.etichetta, percento: conto.sconto.percento, persone: conto.sconto.persone, importo: c.sconto } : null,
-    omaggi: c.omaggi };
+  // sconto.importo = solo la parte in percentuale; l'abbuono in euro sta a parte (la giornata li somma).
+  return { sconto: conto.sconto ? { motivo: conto.sconto.motivo, etichetta: conto.sconto.etichetta, percento: conto.sconto.percento, persone: conto.sconto.persone, importo: c.scontoPercento } : null,
+    abbuono: c.abbuono || 0, omaggi: c.omaggi };
 }
 
 // ----- pagare a pezzi: alla romana, ognuno il suo, un importo a scelta -----
@@ -696,6 +733,8 @@ export function descrivi(e) {
   if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
+  if (e.tipo === "abbuono_messo") return "Abbuono sul " + tav + ": − " + euroTesto(d.importo) + (d.dopo ? " (da " + euroTesto(d.prima) + " a " + euroTesto(d.dopo) + ")" : "");
+  if (e.tipo === "abbuono_tolto") return "Tolto l'abbuono dal " + tav + (d.importo ? " (" + euroTesto(d.importo) + ")" : "");
   if (e.tipo === "sconto_tolto") return "Tolto lo sconto dal " + tav + (d.etichetta ? " (" + d.etichetta + ")" : "");
   if (e.tipo === "riga_sconto") return (d.scontata ? "Scontato a mano" : "Tolto dallo sconto a mano") + " sul " + tav + ": " + (d.nome || "?");
   if (e.tipo === "riga_offerta") return "Omaggio sul " + tav + ": " + (Number(d.qta) || 1) + " " + (d.nome || "?") + (d.valeva ? " (" + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "") + (d.motivo ? " — " + d.motivo : "");

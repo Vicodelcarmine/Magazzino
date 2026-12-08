@@ -330,7 +330,7 @@ function vociConto(c, toccabile) {
   const coperto = [h("span", {}, "Coperto: " + k.coperti + " × " + euro(k.copertoPrezzo), toccabile ? h("span", { class: "nota" }, " · tocca per cambiare") : null), h("strong", {}, euro(k.coperto))];
   return h("ul", { class: "voci" },
     h("li", { class: "voce" }, h("span", {}, "Piatti e bevande"), h("strong", {}, euro(k.piatti))),
-    !c.sconto ? null : (toccabile
+    !(c.sconto || k.abbuono > 0) ? null : (toccabile
       ? h("li", {}, h("button", { type: "button", class: "voce voce-tasto", onclick: () => foglioSconto(c) },
         h("span", {}, "Sconto: " + regole.scontoInParole(c), h("span", { class: "nota" }, " · tocca per cambiare")), h("strong", {}, "− " + euro(k.sconto))))
       : h("li", { class: "voce" }, h("span", {}, "Sconto: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto)))),
@@ -394,6 +394,17 @@ function foglioSconto(c, opz) {
       persone = proposta ? proposta.persone || 0 : (c.sconto ? c.sconto.persone : 0);
     const altra = h("input", { type: "text", inputmode: "decimal", placeholder: "altra %", class: "corto", "aria-label": "Altra percentuale" });
     const errore = h("p", { class: "errore", role: "alert" });
+    // L'abbuono in euro: quanto togliere, oppure il prezzo tondo che il cliente paga. Serve il permesso degli sconti a mano.
+    const togli = h("input", { type: "text", inputmode: "decimal", placeholder: "togli €", class: "corto", "aria-label": "Quanti euro togliere" });
+    const tondo = h("input", { type: "text", inputmode: "decimal", placeholder: "paga €", class: "corto", "aria-label": "Prezzo tondo che paga" });
+    const erroreAbbuono = h("p", { class: "errore", role: "alert" });
+    function mettiAbbuono() {
+      erroreAbbuono.textContent = "";
+      let dati;
+      try { dati = regole.datiAbbuono(c, imp, togli.value, tondo.value); } catch (e) { erroreAbbuono.textContent = e.message; return; }
+      conPermesso("sconti", "Abbuono di " + euro(dati.importo) + " sul tavolo " + c.tavolo + ": paga " + euro(dati.dopo), (a) =>
+        scrivi(regole.evento("abbuono_messo", c.id, dati, chi, a || autorizza)));
+    }
     const corpo = h("div", {});
     const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioSconto(f, { autorizzato: true, autorizza: autorizza, detto: detto }); };
     const imp = prezzoC();
@@ -425,10 +436,19 @@ function foglioSconto(c, opz) {
       const k = cifre(c);
       corpo.replaceChildren(h("div", {},
         opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
-        c.sconto ? h("ul", { class: "voci" }, h("li", { class: "voce" }, h("span", {}, "Adesso: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto)))) : null,
+        c.sconto || k.abbuono > 0 ? h("ul", { class: "voci" }, h("li", { class: "voce" }, h("span", {}, "Adesso: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto))),
+          h("li", { class: "voce totale" }, h("span", {}, "Totale del conto"), h("strong", {}, euro(k.totale)))) : null,
+        h("h4", {}, "Abbuono in euro (prezzo tondo)"),
+        h("p", { class: "nota" }, "Scrivi quanti euro togliere, oppure il prezzo tondo che paga: " + (k.abbuono > 0 ? "ora c'è un abbuono di " + euro(k.abbuono) + ", uno nuovo lo sostituisce." : "restano da pagare " + euro(regole.restaDaPagare(c, imp)) + ".")),
+        h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, "Togli"), togli, h("span", { class: "etichetta-sconto" }, "oppure paga"), tondo),
+        erroreAbbuono,
+        h("div", { class: "azioni" }, h("button", { type: "button", class: "primario", onclick: mettiAbbuono }, k.abbuono > 0 ? "Cambia l'abbuono" : "Metti l'abbuono"),
+          k.abbuono > 0 ? h("button", { type: "button", class: "pericolo", onclick: () =>
+            scrivi(regole.evento("abbuono_tolto", c.id, { tavolo: c.tavolo, importo: c.abbuono.importo }, chi, autorizza)) }, "Togli l'abbuono") : null),
+        h("h4", {}, "Sconto in percentuale"),
         proposta ? h("div", { class: "scheda" }, h("p", {}, h("strong", {}, "Sconto proposto: " + regole.MOTIVI_SCONTO[proposta.motivo] + " " + proposta.percento + "%")),
           h("p", { class: "nota" }, "Dal premio: «" + proposta.testo + "». Leggi le condizioni (fino a quante persone, cosa è escluso) e correggi qui sotto se serve, poi conferma.")) : null,
-        h("h4", {}, "Che sconto è?"),
+        h("p", { class: "nota" }, "Che sconto è?"),
         motivo && percento && !SCONTI_PRONTI.some(([m, pp]) => m === motivo && pp.indexOf(percento) >= 0) ? h("p", { class: "nota" }, "Scelto: " + regole.MOTIVI_SCONTO[motivo] + " " + percento + "%") : null,
         SCONTI_PRONTI.map(([m, percentuali]) => h("div", { class: "dose" }, h("span", { class: "etichetta-sconto" }, regole.MOTIVI_SCONTO[m]),
           percentuali.map((p) => h("button", { type: "button", class: "spia" + (motivo === m && percento === p && !altra.value ? " accesa" : ""), onclick: () => { motivo = m; percento = p; altra.value = ""; ridisegna(); } }, p + "%")))),
@@ -1148,7 +1168,7 @@ function azioniConto(c, coda) {
     elencoPagamenti(c),
     c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
     h("div", { class: "azioni" },
-      h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto ? "％ Cambia lo sconto" : "％ Sconto"),
+      h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto || c.abbuono ? "％ Cambia sconto o abbuono" : "％ Sconto o abbuono"),
       h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri"),
       portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) }, c.prenotazione ? "📅 Prenotazione / buono ✓" : "📅 Prenotazione / buono") : null),
     h("div", { class: "azioni" },

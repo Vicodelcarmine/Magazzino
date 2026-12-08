@@ -50,7 +50,7 @@ export function riepilogo(eventi, da, a) {
     const i = c.incasso || {};
     out.conti += 1;
     out.coperti += Math.max(0, Math.round(Number(i.coperti) || 0));
-    out.sconti = soldi(out.sconti + ((i.sconto && i.sconto.importo) || 0));
+    out.sconti = soldi(out.sconti + ((i.sconto && i.sconto.importo) || 0) + (Number(i.abbuono) || 0));   // percentuale + abbuono in euro
     out.omaggi = soldi(out.omaggi + (i.omaggi || 0));
     (Array.isArray(i.pagamenti) ? i.pagamenti : []).forEach((p) => {
       const modo = out.incassi[p.modo] == null ? "contanti" : p.modo;
@@ -117,7 +117,7 @@ export function perPersona(eventi, da, a, nomi) {
       p.incassiAnnullati.quanti += 1; p.incassiAnnullati.valore = soldi(p.incassiAnnullati.valore + u.valore);
       u.chi.incassi.quanti -= 1; u.chi.incassi.valore = soldi(u.chi.incassi.valore - u.valore); ultimoIncasso.delete(e.conto_id);
     }
-    else if (e.tipo === "sconto_messo" && d.motivo === "altro") p.scontiAMano += 1;
+    else if ((e.tipo === "sconto_messo" && d.motivo === "altro") || e.tipo === "abbuono_messo") p.scontiAMano += 1;
     else if (e.tipo === "riga_sconto") p.piattiAMano += 1;
     else if (e.tipo === "riga_offerta") { p.omaggi.quanti += Math.max(1, Math.round(Number(d.qta) || 1)); p.omaggi.valore = soldi(p.omaggi.valore + (d.valeva || 0)); }
     else if (e.tipo === "conto_coperti" && Number(d.prima) > Number(d.coperti)) p.copertiTolti += Number(d.prima) - Number(d.coperti);
