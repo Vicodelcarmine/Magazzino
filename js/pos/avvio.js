@@ -306,7 +306,7 @@ function apriTavolo(t) {
   }));
 }
 
-// Chiama una portata: lo scrive nel registro e manda ai reparti il talloncino «via il 2º turno» (senza i piatti).
+// Chiama una portata: lo scrive nel registro e manda ai reparti il talloncino «via turno 2» (senza i piatti).
 function chiamaTurno(c, portata) {
   const id = nuovoId(), adesso = new Date().toISOString();
   const ev = Object.assign(regole.evento("turno_chiamato", c.id, { tavolo: c.tavolo, portata: portata }, chi, null, adesso), { id: id });
