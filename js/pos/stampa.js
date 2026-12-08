@@ -1,7 +1,8 @@
 // Ciò che la cassa manda alle stampanti. Solo logica: qui si decide QUALE stampante e COSA c'è scritto sul
 // foglio; a spedirlo è la centralina del locale (centralina/), che legge la coda di stampa nell'archivio.
 //
-// Un foglio è un elenco di righe già impaginate: { t: testo, g: grande, n: neretto, c: al centro, i: bianco su nero } oppure
+// Un foglio è un elenco di righe già impaginate: { t: testo, g: grande, a: alta (solo doppia altezza), n: neretto, c: al centro, i: bianco su nero,
+// r: spazi di rientro che restano bianchi } oppure
 // { linea: true } (una riga di trattini) oppure { vuote: N }. La centralina le traduce nei comandi della
 // stampante e in fondo taglia la carta. Tenere l'impaginazione qui, e non nella centralina, vuol dire poterla
 // provare senza stampante e cambiarla senza toccare il programma che gira nel locale.
@@ -64,13 +65,14 @@ function nera(testo, grande, centro) {
   return { t: " ".repeat(prima) + t + " ".repeat(larga - t.length - prima), g: grande === true, n: true, i: true };
 }
 
-// Un piatto sul foglio: quantità e nome in grande, e sotto, ben staccate, le sue varianti:
-// «+» davanti a ciò che si aggiunge, «-» (in bianco su nero: è l'errore che costa di più) davanti a ciò che si toglie.
+// Un piatto sul foglio: quantità e nome in grande, e sotto, ben staccate, le sue varianti, un po' più alte del
+// testo normale («a»): «+» davanti a ciò che si aggiunge, «-» davanti a ciò che si toglie, in bianco su nero
+// (è l'errore che costa di più) ma solo sulla scritta, come un'etichetta: il resto della riga resta bianco.
 function righePiatto(r, quanti) {
   const out = [{ t: quanti + " x " + perStampante(r.nome), g: true }];
   if (vero(r.baby)) out.push({ t: "   >> BABY", n: true });
-  (r.aggiunte || []).forEach((a) => out.push({ t: "   + " + perStampante(a.nome).toUpperCase(), n: true }));
-  (r.senza || []).forEach((x) => out.push(nera("   - " + perStampante(x.nome).toUpperCase())));
+  (r.aggiunte || []).forEach((a) => out.push({ t: "+ " + perStampante(a.nome).toUpperCase(), a: true, n: true, r: 3 }));
+  (r.senza || []).forEach((x) => out.push({ t: " - " + perStampante(x.nome).toUpperCase() + " ", a: true, n: true, i: true, r: 2 }));
   if (r.nota) out.push({ t: "   >> " + perStampante(r.nota), n: true });
   return out;
 }
