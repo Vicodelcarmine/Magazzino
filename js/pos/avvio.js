@@ -1777,7 +1777,13 @@ async function vistaSala() {
       h("span", { class: "pallino caffe" }), "al caffè",
       h("span", { class: "pallino thefork" }), "TheFork", h("span", { class: "pallino nostro" }), "prenotazione o buono nostro",
       h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),
-    s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => h("button", { type: "button", class: z === zona ? "qui primario" : "", onclick: () => { zona = z; disegna(); } }, z))) : null,
+    // Una sala che NON si sta guardando e ha tavoli aperti lampeggia e dice quanti sono: così un tavolo aperto altrove
+    // (per esempio in «Asporto») non resta dimenticato. Il ritardo tiene il lampeggio a tempo quando la sala si ridisegna.
+    s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => {
+      const aperti = z === zona ? 0 : s.tavoli.filter((x) => (x.tavolo.zona || "Sala") === z && x.conti.length > 0).length;
+      return h("button", Object.assign({ type: "button", class: z === zona ? "qui primario" : aperti ? "lampeggia" : "", onclick: () => { zona = z; disegna(); } },
+        aperti ? { style: "animation-delay: -" + (Date.now() % 1000) + "ms", "aria-label": z + ": " + aperti + (aperti === 1 ? " tavolo aperto" : " tavoli aperti") } : {}),
+        z, aperti ? h("span", { class: "contatore" }, String(aperti)) : null); })) : null,
     h("div", { class: "griglia-tavoli" }, s.tavoli.filter((x) => (x.tavolo.zona || "Sala") === zona).map(tessera)),
     s.orfani.length ? [h("h3", {}, "Conti aperti su tavoli spenti"), h("div", { class: "griglia-tavoli" }, s.orfani.map((c) =>
       h("button", { type: "button", class: "tavolo occupato", onclick: () => foglioConto(null, c, s) }, h("strong", {}, c.tavolo || "?"), h("span", {}, "👥 " + c.coperti))))] : null,
