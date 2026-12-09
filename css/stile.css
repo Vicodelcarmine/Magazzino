@@ -449,6 +449,23 @@ button.tasto-comprato { width: 100%; margin: .2rem 0 .8rem; }
 .tavolo.occupato.caffe .nota { color: #3a444c; }
 .tavolo.occupato.attesa-2, .tavolo.occupato.attesa-3, .tavolo.occupato.caffe { border-width: 3px; }
 .tavolo .stato-turno { font-size: .78rem; font-weight: 700; }
+/* I tavoli da non dimenticare battono piano (un battito ogni 1,6 secondi): arancione la comanda non inviata, giallo
+   la portata che aspetta da troppo. Solo @keyframes semplici: vanno anche sull'iPad con iPadOS 15. */
+.tavolo.occupato.ritardo-invio { border-color: #f97316; border-width: 3px; animation: batte-arancione 1.6s ease-in-out infinite; }
+.tavolo.occupato.ritardo-portata { border-color: #ffd23f; border-width: 3px; animation: batte-giallo 1.6s ease-in-out infinite; }
+/* a riposo il tavolo tiene il suo colore (blu la 2ª, viola la 3ª): l'animazione dice solo il colore del battito */
+@keyframes batte-arancione { 55%, 85% { background-color: #f97316; color: #1a0f04; } }
+@keyframes batte-giallo { 55%, 85% { background-color: #ffd23f; color: #1a1500; } }
+.tavolo[class*="ritardo-"] .stato-turno { font-size: .9rem; font-weight: 800; }
+.tavolo[class*="ritardo-"] .nota { color: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  .tavolo.occupato.ritardo-invio { animation: none; background: #f97316; color: #1a0f04; }
+  .tavolo.occupato.ritardo-portata { animation: none; background: #ffd23f; color: #1a1500; } }
+.pallino.ritardo-invio { background: #f97316; } .pallino.ritardo-portata { background: #ffd23f; }
+.da-guardare { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .5rem 0 0; }
+.da-guardare button { min-height: 2.4rem; padding: .2rem .6rem; border-radius: 10px; border-width: 2px; font-weight: 700; }
+.da-guardare button.ritardo-invio { border-color: #f97316; color: #ffd9b8; background: #3a1d08; }
+.da-guardare button.ritardo-portata { border-color: #ffd23f; color: #ffd23f; background: #3a2f0c; }
 .tavolo { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 /* sconti e omaggi a colpo d'occhio: pallino nell'angolo del tavolo, sconto scritto, disegnini degli omaggi */
 .tavolo { position: relative; }

@@ -13,7 +13,7 @@ import { nuovoId } from "../numeri.js";
 import { schermataAccesso, schermataScegliRistorante } from "../schermate/accesso.js";
 import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
-import { vistaConto, leggiBozza } from "./comanda.js";
+import { vistaConto, leggiBozza, bozzaFerma } from "./comanda.js";
 import { euro } from "../numeri.js";
 import * as portaMenu from "./porta-menu.js";
 import * as giornata from "./giornata.js";
@@ -1497,6 +1497,10 @@ async function vistaSala() {
   try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
   if (!s.tavoli.length) return [vuoto("Ancora nessun tavolo. Si creano dal magazzino, alla pagina Sala.")];
   if (zona == null || s.zone.indexOf(zona) < 0) zona = s.zone[0];
+  const adesso = Date.now();
+  const ritardoDi = (x) => regole.ritardoDelTavolo(x.conti.map((k) => regole.ritardoDelConto(k, adesso, bozzaFerma(k.id))));
+  // In cima, quanti tavoli vanno guardati: si vede anche quando lampeggiano nell'altra zona.
+  const daGuardare = s.tavoli.map((x) => ({ x: x, rit: ritardoDi(x) })).filter((y) => y.rit);
   const tessera = (x) => {
     const t = x.tavolo, occupato = x.conti.length > 0, c = x.conti[0];
     // Il colore dice a che punto è il tavolo: una portata da far partire, al caffè, oppure occupato e basta.
@@ -1504,11 +1508,15 @@ async function vistaSala() {
     const daChiamare = occupato ? x.conti.find((k) => regole.turnoDaChiamare(k)) || c : null;
     const soldi = x.conti.reduce((n, k) => n + cifre(k).totale, 0);
     const segni = occupato ? regole.segniDelTavolo(x.conti) : null;
-    const tasto = h("button", { type: "button", class: "tavolo " + (occupato ? "occupato " + stato : "libero") + (x.conti.length > 1 ? " doppio" : "") },
+    // Ciò che rischia di essere dimenticato fa lampeggiare il tavolo: arancione una comanda non inviata, giallo una
+    // portata che aspetta da troppo. Il ritardo dell'animazione la tiene a tempo anche se la sala si ridisegna.
+    const rit = ritardoDi(x);
+    const tasto = h("button", Object.assign({ type: "button", class: "tavolo " + (occupato ? "occupato " + stato : "libero") + (x.conti.length > 1 ? " doppio" : "") + (rit ? " ritardo-" + rit.tipo : "") },
+      rit ? { style: "animation-delay: -" + (Date.now() % 1600) + "ms" } : {}),
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
       occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (soldi ? " · " + soldi.toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null),
-      NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null,
+      rit ? h("span", { class: "stato-turno" }, rit.testo) : NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null,
       // Chi ha uno sconto o un omaggio si vede senza aprire il tavolo: pallino nell'angolo (verde TheFork, giallo nostri),
       // lo sconto scritto (rosso dal 50% in su, giallo sotto) e i disegnini degli omaggi.
       segni && segni.pallino ? h("span", { class: "pallino-tavolo " + segni.pallino, role: "img", "aria-label": segni.pallino === "thefork" ? "TheFork" : "Prenotazione o buono nostro" }) : null,
@@ -1530,7 +1538,11 @@ async function vistaSala() {
     h("ul", { class: "voci in-riga" },
       h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
       h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
-    h("p", { class: "legenda" }, h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
+    daGuardare.length ? h("p", { class: "da-guardare", role: "status" }, h("strong", {}, "⚠ " + daGuardare.length + (daGuardare.length === 1 ? " tavolo da guardare" : " tavoli da guardare")),
+      daGuardare.map((y) => { const z = y.x.tavolo.zona || "Sala";
+        return h("button", { type: "button", class: "ritardo-" + y.rit.tipo, onclick: () => { zona = z; disegna(); } }, y.x.tavolo.nome + (z !== zona ? " (" + z + ")" : "") + " · " + y.rit.testo); })) : null,
+    h("p", { class: "legenda" }, h("span", { class: "pallino ritardo-invio" }), "lampeggia: comanda non inviata", h("span", { class: "pallino ritardo-portata" }), "lampeggia: portata in attesa da " + regole.MINUTI_PORTATA + " min",
+      h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
       h("span", { class: "pallino caffe" }), "al caffè",
       h("span", { class: "pallino thefork" }), "TheFork", h("span", { class: "pallino nostro" }), "prenotazione o buono nostro",
       h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),

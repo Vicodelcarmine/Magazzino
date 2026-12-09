@@ -699,6 +699,48 @@ export function statoTurnoTavolo(contiDelTavolo) {
 }
 export const NOME_TURNO = { 2: "2ª portata", 3: "3ª portata" };
 
+// ----- i ritardi: ciò che in sala rischia di essere dimenticato (il tavolo lampeggia) -----
+export const MINUTI_PORTATA = 30;   // tanto può aspettare una portata prima che il tavolo lampeggi giallo
+export const MINUTI_INVIO = 5;      // tanto può restare un tavolo senza comanda inviata prima di lampeggiare arancione
+const quando = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? null : t; };
+// «34 min»; oltre le due ore «3 h» (un tavolo dimenticato aperto da ieri non deve scrivere «1440 min»)
+const tanto = (m) => (m < 120 ? m + " min" : Math.floor(m / 60) + " h");
+const minutiDa = (da, adesso) => Math.max(0, Math.floor((adesso - da) / 60000));
+// Da quanti minuti il tavolo aspetta la sua prossima portata. L'attesa parte dal primo invio (per la 2ª) o da quando
+// è partita la portata prima (per la 3ª); se i piatti di quella portata sono stati ordinati dopo, da quel momento.
+// null = non c'è niente da chiamare.
+export function attesaPortata(conto, adesso) {
+  const n = turnoDaChiamare(conto);
+  if (!n) return null;
+  const vive = (conto.righe || []).filter((r) => r.qta > r.tolte);
+  const piuVecchia = (righe) => righe.map((r) => quando(r.inviata_il)).filter((t) => t != null).reduce((a, b) => (a == null || b < a ? b : a), null);
+  const prima = (conto.chiamate || []).filter((x) => x.portata < n).map((x) => quando(x.il)).filter((t) => t != null).reduce((a, b) => (a == null || b > a ? b : a), null);
+  const partenza = prima != null ? prima : piuVecchia(vive), sue = piuVecchia(righeDelTurno(conto, n));
+  if (partenza == null && sue == null) return null;
+  return { portata: n, minuti: minutiDa(Math.max(partenza == null ? 0 : partenza, sue == null ? 0 : sue), adesso) };
+}
+// Che cosa non va in un conto, adesso. bozza = ciò che su QUESTO dispositivo è scritto e non ancora inviato:
+// { pezzi, dal } (dal = ultimo ritocco, in millisecondi), oppure null. Le bozze degli altri dispositivi non si vedono.
+//   { tipo: "invio" }   = c'è una comanda scritta e non inviata, o il tavolo è aperto e non è mai partito niente;
+//   { tipo: "portata" } = una portata aspetta da troppo. L'invio viene prima: si risolve con un tocco.
+export function ritardoDelConto(conto, adesso, bozza) {
+  if (!conto || conto.stato !== "aperto") return null;
+  if (bozza && bozza.pezzi > 0) {
+    const m = minutiDa(bozza.dal, adesso);
+    if (m >= MINUTI_INVIO) return { tipo: "invio", minuti: m, testo: "non inviata da " + tanto(m) };
+  } else if (!(conto.comande > 0)) {
+    const da = quando(conto.aperto_il), m = da == null ? 0 : minutiDa(da, adesso);
+    if (m >= MINUTI_INVIO) return { tipo: "invio", minuti: m, testo: "niente inviato da " + tanto(m) };
+  }
+  const a = attesaPortata(conto, adesso);
+  if (a && a.minuti >= MINUTI_PORTATA) return { tipo: "portata", minuti: a.minuti, portata: a.portata, testo: a.portata + "ª da " + tanto(a.minuti) };
+  return null;
+}
+// Un tavolo con più conti mostra il ritardo più urgente: prima l'invio, poi la portata; a parità, il più vecchio.
+export function ritardoDelTavolo(ritardi) {
+  return (ritardi || []).filter(Boolean).sort((a, b) => (a.tipo === b.tipo ? b.minuti - a.minuti : a.tipo === "invio" ? -1 : 1))[0] || null;
+}
+
 // La sala: per ogni tavolo acceso, i conti aperti che ha sopra (di norma uno; due se due dispositivi
 // senza rete hanno aperto lo stesso tavolo: si vedono tutti e due, niente sparisce).
 export function sala(tavoli, eventi) {

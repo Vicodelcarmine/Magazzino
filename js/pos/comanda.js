@@ -14,14 +14,25 @@ import * as motore from "../motore.js";
 
 const vero = (x) => x === true || x === 1;
 const chiaveBozza = (contoId) => "pos.bozza." + contoId;
+const chiaveQuando = (contoId) => "pos.bozza-il." + contoId;   // l'ultimo ritocco alla bozza: serve alla sala per dire «non inviata da N min»
 export function leggiBozza(contoId) {
   try { const v = JSON.parse(localStorage.getItem(chiaveBozza(contoId)) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
 }
 export function salvaBozza(contoId, righe) {
   try {
-    if (righe && righe.length) localStorage.setItem(chiaveBozza(contoId), JSON.stringify(righe));
-    else localStorage.removeItem(chiaveBozza(contoId));
+    if (righe && righe.length) { localStorage.setItem(chiaveBozza(contoId), JSON.stringify(righe)); localStorage.setItem(chiaveQuando(contoId), String(Date.now())); }
+    else { localStorage.removeItem(chiaveBozza(contoId)); localStorage.removeItem(chiaveQuando(contoId)); }
   } catch (e) { /* la bozza resta solo a schermo */ }
+}
+
+// Ciò che su questo dispositivo è scritto per quel conto e non è stato inviato: quanti pezzi e da quando è fermo.
+// null = niente. Una bozza di prima di questa versione non ha l'orario: parte da adesso.
+export function bozzaFerma(contoId) {
+  const pezzi = leggiBozza(contoId).reduce((n, r) => n + (Number(r.qta) || 0), 0);
+  if (!pezzi) return null;
+  let dal = Number(localStorage.getItem(chiaveQuando(contoId)));
+  if (!(dal > 0)) { dal = Date.now(); try { localStorage.setItem(chiaveQuando(contoId), String(dal)); } catch (e) { /* pazienza */ } }
+  return { pezzi: pezzi, dal: dal };
 }
 
 // La categoria e la ricerca restano quelle scelte mentre si passa da un tavolo all'altro.
