@@ -2,7 +2,7 @@
 //
 // La cassa NON scrive movimenti di magazzino: le sue vendite si RICAVANO dal registro (cassa_eventi), come lo
 // stato dei tavoli. Così non c'è niente da tenere allineato: una riga tolta dopo l'invio smette da sola di
-// scaricare, un conto annullato non scarica, omaggi e conti offerti scaricano (la merce è stata consumata), e
+// scaricare, un conto annullato non scarica, omaggi, conti offerti e pasti del personale scaricano (la merce è stata consumata), e
 // alla romana si scaricano i piatti veri, perché le righe del conto non cambiano con il modo di pagare.
 import * as regole from "./regole.js";
 import * as motore from "../motore.js";
@@ -16,13 +16,15 @@ export function venditeDaCassa(eventi, dal) {
   const da = tempo(dal), out = [];
   regole.conti(eventi).forEach((c) => {
     if (c.stato === "annullato") return;
+    // Il pasto del personale scarica la merce ma non è una vendita: senza prezzo, così non entra nei prezzi medi.
+    const personale = c.stato === "incassato" && regole.soloPersonale(c.incasso && c.incasso.pagamenti);
     c.righe.forEach((r) => {
       const n = regole.vive(r), t = tempo(r.inviata_il);
       if (!n || t == null || (da != null && t < da) || !r.piatto_id) return;
       const base = { tipo: "vendita", articolo_id: null, annulla_id: null, quantita: n, avvenuto_il: r.inviata_il, origine: "cassa", riferimento: "pos" };
-      out.push(Object.assign({ id: "pos:" + r.id, piatto_id: r.piatto_id, importo_unitario: Number(r.prezzo) || 0,
+      out.push(Object.assign({ id: "pos:" + r.id, piatto_id: r.piatto_id, importo_unitario: personale ? null : Number(r.prezzo) || 0,
         varianti: motore.scriviVarianti({ senza: (r.senza || []).map((x) => x.id), baby: r.baby === true }) }, base));
-      (r.aggiunte || []).forEach((a, i) => { if (a.piatto_id) out.push(Object.assign({ id: "pos:" + r.id + ":" + i, piatto_id: a.piatto_id, importo_unitario: Number(a.prezzo) || 0, varianti: "" }, base)); });
+      (r.aggiunte || []).forEach((a, i) => { if (a.piatto_id) out.push(Object.assign({ id: "pos:" + r.id + ":" + i, piatto_id: a.piatto_id, importo_unitario: personale ? null : Number(a.prezzo) || 0, varianti: "" }, base)); });
     });
   });
   return out;

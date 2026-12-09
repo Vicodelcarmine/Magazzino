@@ -48,11 +48,14 @@ export function riepilogo(eventi, da, a) {
   regole.conti(eventi).forEach((c) => {
     if (c.stato !== "incassato" || !dentro(c.chiuso_il)) return;
     const i = c.incasso || {};
+    // Il pasto del personale non è un incasso: il conto non si conta e il suo importo non compare da nessuna parte.
+    if (regole.soloPersonale(i.pagamenti)) return;
     out.conti += 1;
     out.coperti += Math.max(0, Math.round(Number(i.coperti) || 0));
     out.sconti = soldi(out.sconti + ((i.sconto && i.sconto.importo) || 0) + (Number(i.abbuono) || 0));   // percentuale + abbuono in euro
     out.omaggi = soldi(out.omaggi + (i.omaggi || 0));
     (Array.isArray(i.pagamenti) ? i.pagamenti : []).forEach((p) => {
+      if (p.modo === regole.MODO_PERSONALE) return;
       const modo = out.incassi[p.modo] == null ? "contanti" : p.modo;
       // i soldi presi davvero: coi contanti c'è l'arrotondamento ai 5 centesimi (vedi regole.arrotondaContanti)
       const presi = regole.incassato(p);

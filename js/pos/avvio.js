@@ -803,6 +803,8 @@ function disegnaIncasso(c0, autorizza, opz) {
     };
     // Offrire un conto è come un omaggio: lo può fare chi ha il permesso degli sconti, o chi ci mette il codice.
     if (S.modo === "amici") return conPermesso("sconti", "Offrire " + euro(p.dati.importo) + " al tavolo " + c.tavolo + " (amici)", (a) => fai(a || autorizza));
+    // Il pasto del personale è come un conto offerto: stesso permesso.
+    if (S.modo === "personale") return conPermesso("sconti", "Segnare il tavolo " + c.tavolo + " come pasto del personale (" + euro(p.dati.importo) + " non incassati)", (a) => fai(a || autorizza));
     fai(autorizza);
   }
   async function dividi(n) {
@@ -898,7 +900,7 @@ function disegnaIncasso(c0, autorizza, opz) {
       h("ul", { class: "lista" },
         fatti.map((x, i) => { const p = x.pagamento, uno = q && q.perUno[i];
           return h("li", { class: "riga fatto" }, h("strong", {}, "✓ " + (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p))), h("span", { class: "nota" }, regole.cosaInParole(p.cosa) + (p.da ? " · " + p.da : "")),
-            p.fattura === true ? h("span", { class: "esito fattura" }, "📄 con fattura: niente scontrino") : !q ? null : (regole.NON_FISCALI.indexOf(p.modo) >= 0 ? h("span", { class: "esito" }, "offerto: niente scontrino") : (perUno && uno ? statoScontrino(q, uno.parte, uno.scontrino) : null))); }),
+            p.fattura === true ? h("span", { class: "esito fattura" }, "📄 con fattura: niente scontrino") : !q ? null : (regole.NON_FISCALI.indexOf(p.modo) >= 0 ? h("span", { class: "esito" }, p.modo === "personale" ? "personale: niente scontrino" : "offerto: niente scontrino") : (perUno && uno ? statoScontrino(q, uno.parte, uno.scontrino) : null))); }),
         Array.from(S.attese.entries()).map((x) => h("li", { class: "riga attesa" }, h("strong", {}, "⏳ Carta " + euro(x[1].importo)), h("span", { class: "nota" }, x[1].lettore + " · " + (regoleLettori.IN_PAROLE[x[1].stato] || x[1].stato)),
           h("span", { class: "nota" }, "Se il cliente ci ripensa, annulla dal lettore (tasto rosso): qui compare «non passata»."))),
         S.falliti.map((f, i) => h("li", { class: "riga male" }, h("strong", {}, "✗ Carta " + euro(f.importo) + " NON passata"), h("span", { class: "nota" }, f.esito || "Il pagamento non è andato a buon fine."),
@@ -920,6 +922,7 @@ function disegnaIncasso(c0, autorizza, opz) {
       "💳", lettori.length > 1 ? l.nome : "Carta", regoleLettori.automatico(l) ? "arriva da solo" : "importo a mano")));
     else modi.push(riquadro(S.modo === "carta", () => { S.modo = "carta"; ridisegna(); }, "💳", "Carta"));
     modi.push(riquadro(S.modo === "amici", () => { S.modo = "amici"; ridisegna(); }, "🤝", "Offerto", "niente scontrino", "offerto"));
+    modi.push(riquadro(S.modo === "personale", () => { S.modo = "personale"; ridisegna(); }, "🍽️", "Personale", "non si incassa", "offerto"));
     const tagli = contanti > 0 ? TAGLI.filter((v) => v > contanti - 0.004).slice(0, 4) : [];
     const resto = S.ricevuti != null && contanti > 0 ? (S.ricevuti >= contanti - 0.004 ? "Resto da dare: " + euro(Math.max(0, S.ricevuti - contanti)) : "Mancano " + euro(contanti - S.ricevuti)) : "";
     return [
@@ -932,7 +935,8 @@ function disegnaIncasso(c0, autorizza, opz) {
         resto ? h("p", { class: "resto" + (S.ricevuti >= contanti - 0.004 ? "" : " manca") }, resto) : null) : null,
       S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: resta scritto come incasso e come merce consumata, ma non va sullo scontrino.") : null,
       // Chi vuole la fattura (fatta a parte) non deve avere anche lo scontrino: si accende PRIMA di incassare.
-      S.modo === "amici" ? null : h("div", { class: "paga-fattura" },
+      S.modo === "personale" ? h("p", { class: "nota" }, "Pasto del personale: scarica il magazzino, ma non è un incasso. Niente scontrino, e nella chiusura di giornata non compare.") : null,
+      regole.NON_FISCALI.indexOf(S.modo) >= 0 ? null : h("div", { class: "paga-fattura" },
         h("button", { type: "button", class: "spia fattura" + (S.fattura ? " accesa" : ""), "aria-pressed": S.fattura ? "true" : "false", onclick: () => { S.fattura = !S.fattura; ridisegna(); } },
           (S.fattura ? "✓ " : "") + "📄 Con fattura: niente scontrino"),
         S.fattura ? h("p", { class: "nota" }, "Questo pagamento resta " + (S.modo === "carta" ? "sulla carta" : S.modo === "contanti" ? "nei contanti" : "nel suo modo") + ", ma lo scontrino non parte. Esce un promemoria in 2 copie sulla stampante dei preconti. La fattura si fa a parte.") : null)];
@@ -951,7 +955,7 @@ function disegnaIncasso(c0, autorizza, opz) {
     const presi = p ? regole.incassato(p.dati) : 0, sulLettore = S.modo === "carta" && regoleLettori.automatico(S.lettore);
     metti(somma, h("span", {}, "Da incassare adesso"), h("strong", {}, p ? euro(presi) : "—"));
     tasto.disabled = S.lavoro || !S.modo || !p;
-    tasto.textContent = S.lavoro ? "Un momento…" : (!p ? "Scegli cosa pagano" : (!S.modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : "Incassa " + euro(presi) + (p.chiude && !S.attese.size ? " e libera il tavolo" : "")) + (S.fattura && S.modo !== "amici" ? " · con fattura" : "")));
+    tasto.textContent = S.lavoro ? "Un momento…" : (!p ? "Scegli cosa pagano" : (!S.modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : (S.modo === "personale" ? "Segna come pasto del personale" : "Incassa " + euro(presi)) + (p.chiude && !S.attese.size ? " e libera il tavolo" : "")) + (S.fattura && regole.NON_FISCALI.indexOf(S.modo) < 0 ? " · con fattura" : "")));
     const r = fondo.querySelector(".resto-piede");
     if (r) r.textContent = S.modo === "contanti" && S.ricevuti != null && p ? (S.ricevuti >= presi - 0.004 ? "Resto " + euro(Math.max(0, S.ricevuti - presi)) : "Mancano " + euro(presi - S.ricevuti)) : "";
   }

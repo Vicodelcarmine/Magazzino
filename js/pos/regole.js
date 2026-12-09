@@ -343,7 +343,14 @@ export function conti(eventi) {
 // ----- il conto: coperto, totale, incasso -----
 // «amici»: il conto è offerto. Si registra per intero (come incasso e come merce consumata), ma non è un
 // movimento fiscale: non andrà sullo scontrino.
-export const MODI = { contanti: "Contanti", carta: "Carta", amici: "Amici (offerto)" };
+// «personale»: il pasto di chi lavora. Si segna per scaricare il magazzino, ma non è un incasso nemmeno virtuale:
+// niente scontrino, e nella chiusura di giornata non compare (né l'importo né il conto).
+export const MODI = { contanti: "Contanti", carta: "Carta", amici: "Amici (offerto)", personale: "Pasto del personale" };
+export const MODO_PERSONALE = "personale";
+// Un conto chiuso TUTTO come pasto del personale: resta fuori da incassi, chiusura e prezzi medi di vendita.
+export function soloPersonale(pagamenti) {
+  return Array.isArray(pagamenti) && pagamenti.length > 0 && pagamenti.every((p) => p && p.modo === MODO_PERSONALE);
+}
 // I CONTANTI SI ARROTONDANO AI 5 CENTESIMI (come fa la cassa di prima e come vuole il registratore): 1 e 2 scendono,
 // 3 e 4 salgono. Un importo sotto i 5 centesimi sale a 5: zero non si può incassare. Carta e «amici» mai.
 // Nel pagamento «importo» resta ciò che si paga DEL CONTO (così quote, righe e resto del conto non cambiano);
@@ -353,7 +360,7 @@ export function arrotondaContanti(importo) {
   return c <= 0 ? 0 : Math.max(5, Math.round(c / 5) * 5) / 100;
 }
 export const incassato = (p) => soldi((Number(p && p.importo) || 0) + (Number(p && p.arrotondamento) || 0));
-export const NON_FISCALI = ["amici"];
+export const NON_FISCALI = ["amici", "personale"];
 // Quanto costa un coperto in questo ristorante (0 = non si fa pagare).
 export function prezzoCoperto(ristorante) { const n = Number(ristorante && ristorante.coperto_prezzo); return n > 0 ? soldi(n) : 0; }
 // ----- sconti e omaggi -----
