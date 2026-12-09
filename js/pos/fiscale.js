@@ -36,7 +36,9 @@ export function codiceFiscale(testo) {
 }
 
 export const PASTO = "Pasto completo";
-const fiscali = (lista) => (lista || []).filter((p) => regole.NON_FISCALI.indexOf(p.modo) < 0 && centesimi(p.importo) > 0);
+// Sullo scontrino non vanno né gli offerti né i pagamenti «con fattura» (il cliente ha già la fattura: due documenti
+// fiscali per gli stessi soldi non si fanno).
+const fiscali = (lista) => (lista || []).filter((p) => regole.NON_FISCALI.indexOf(p.modo) < 0 && p.fattura !== true && centesimi(p.importo) > 0);
 // Le righe «Pasto completo» di un pagamento: una per quota. Se l'importo non si divide al centesimo, il resto va
 // sull'ultima (come fanno le quote del conto). Le quote uguali stanno su una riga sola.
 function righePasto(pagamento) {
@@ -88,7 +90,7 @@ export function scontrinoDelConto(conto, imp, pagamenti, opz) {
   if (lordo - centesimi(c.sconto) !== centesimi(c.totale)) throw new Error("Le righe dello scontrino non fanno il totale del conto: lo scontrino non parte.");
   const sconto = centesimi(c.sconto) + offerto;
   const out = { righe: righe.concat(omaggi(conto)) };
-  if (sconto > 0) { out.sconto = euro(sconto); out.sconto_nome = offerto && !c.sconto ? "Offerto" : "Sconto"; }
+  if (sconto > 0) { out.sconto = euro(sconto); out.sconto_nome = offerto && !c.sconto ? (lista.some((p) => p.fattura === true) ? "Con fattura" : "Offerto") : "Sconto"; }
   // L'arrotondamento dei contanti (col segno): righe − sconto + arrotondamento = pagamenti. Alla romana non serve:
   // lì le righe «Pasto completo» valgono già ciò che è stato incassato.
   const tondo = veri.reduce((s, p) => s + centesimi(p.arrotondamento), 0);

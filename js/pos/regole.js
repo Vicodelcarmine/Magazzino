@@ -316,7 +316,8 @@ export function conti(eventi) {
     else if (e.tipo === "conto_pagamento") {
       if (c.pagamenti.some((x) => x.id === e.id)) return;
       const cosa = d.cosa && typeof d.cosa === "object" ? d.cosa : { tipo: "libero" };
-      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), arrotondamento: soldi(d.arrotondamento), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "", lettore: d.lettore || "" });
+      c.pagamenti.push({ id: e.id, modo: d.modo, importo: soldi(d.importo), arrotondamento: soldi(d.arrotondamento), cosa: cosa, il: e.avvenuto_il, da: e.persona_nome || "", lettore: d.lettore || "",
+        fattura: d.fattura === true });   // «con fattura»: il cliente ha la fattura (fatta altrove), quindi niente scontrino
       if (d.pagamento_id) c.pagamentiLettore.push(d.pagamento_id);
       c.pagato = soldi(c.pagato + soldi(d.importo));
       if (cosa.tipo === "quote") c.quotePagate += Math.max(1, Math.round(Number(cosa.quante) || 1));
@@ -652,14 +653,16 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
 // I dati dell'evento che chiude un conto pagato a pezzi: le cifre del conto e l'elenco di tutti i pagamenti.
 export function datiChiusura(conto, copertoPrezzo, ultimo) {
   const c = contoInCifre(conto, copertoPrezzo);
-  const fatti = ((conto && conto.pagamenti) || []).map((p) => Object.assign({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }, p.lettore ? { lettore: p.lettore } : {}, p.arrotondamento ? { arrotondamento: p.arrotondamento } : {}));
+  const fatti = ((conto && conto.pagamenti) || []).map((p) => Object.assign({ modo: p.modo, importo: p.importo, cosa: p.cosa, da: p.da, il: p.il }, p.lettore ? { lettore: p.lettore } : {}, p.arrotondamento ? { arrotondamento: p.arrotondamento } : {}, p.fattura === true ? { fattura: true } : {}));
   // Con la carta resta scritto su quale lettore è passata, e (se l'importo c'è arrivato da solo) l'identità della richiesta.
   const pagamenti = ultimo ? fatti.concat([Object.assign({ modo: ultimo.modo, importo: ultimo.importo, cosa: ultimo.cosa },
-    ultimo.lettore ? { lettore: ultimo.lettore } : {}, ultimo.pagamento_id ? { pagamento_id: ultimo.pagamento_id } : {}, ultimo.arrotondamento ? { arrotondamento: soldi(ultimo.arrotondamento) } : {})]) : fatti;
+    ultimo.lettore ? { lettore: ultimo.lettore } : {}, ultimo.pagamento_id ? { pagamento_id: ultimo.pagamento_id } : {}, ultimo.arrotondamento ? { arrotondamento: soldi(ultimo.arrotondamento) } : {}, ultimo.fattura === true ? { fattura: true } : {})]) : fatti;
   if (!pagamenti.length) throw new Error("Non c'è nessun pagamento.");
   return Object.assign({ tavolo: conto.tavolo, piatti: c.piatti, coperti: c.coperti, coperto_prezzo: c.copertoPrezzo, coperto: c.coperto, totale: c.totale,
     quote: conto.divisione ? conto.divisione.quote : null, pagamenti: pagamenti }, scontoEOmaggi(conto, c), {
     non_fiscale: soldi(pagamenti.filter((p) => NON_FISCALI.indexOf(p.modo) >= 0).reduce((s, p) => s + p.importo, 0)),
+    // pagato davvero (contanti o carta) ma con la fattura al posto dello scontrino
+    con_fattura: soldi(pagamenti.filter((p) => p.fattura === true).reduce((s, p) => s + p.importo, 0)),
     // quanto è stato preso in più (o in meno) per l'arrotondamento dei contanti: totale + arrotondamento = soldi presi davvero
     arrotondamento: soldi(pagamenti.reduce((s, p) => s + (Number(p.arrotondamento) || 0), 0)) });
 }

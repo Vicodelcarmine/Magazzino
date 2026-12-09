@@ -41,7 +41,7 @@ export function inCorso(eventi) {
 // il titolare vuole tenere d'occhio — conti annullati, righe tolte dopo l'invio, sconti, omaggi.
 export function riepilogo(eventi, da, a) {
   const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
-  const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0,
+  const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0, conFattura: 0,
     annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 },
     // incassi veloci senza tavolo: si contano a parte e NON entrano nel totale (il conto di quei soldi si fa altrove)
     veloci: { quanti: 0, valore: 0, perLettore: {} } };
@@ -62,6 +62,8 @@ export function riepilogo(eventi, da, a) {
       // con la carta: quanto ha preso ogni lettore (senza nome = segnato a mano prima che i lettori esistessero)
       if (modo === "carta") { const l = p.lettore || "non indicato"; out.perLettore[l] = soldi((out.perLettore[l] || 0) + p.importo); }
       if (regole.NON_FISCALI.indexOf(p.modo) >= 0) out.nonFiscale = soldi(out.nonFiscale + p.importo);
+      // incassati davvero, ma con la fattura al posto dello scontrino: stanno nel loro modo (contanti, carta) e si contano anche qui
+      if (p.fattura === true) out.conFattura = soldi(out.conFattura + presi);
     });
   });
   (eventi || []).forEach((e) => {

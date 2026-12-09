@@ -139,6 +139,34 @@ export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, sta
   return { stampante: s, titolo: "Preconto tavolo " + conto.tavolo, righe: out };
 }
 
+// Il promemoria di una fattura: il conto com'è, quanto è stato pagato con fattura e le righe da riempire coi dati del
+// cliente. Esce sulla stampante dei preconti (in due copie, le chiede la cassa). NON è un documento fiscale.
+// pagamenti = quelli «con fattura» ({ modo, importo }). null se non c'è una stampante dei preconti.
+export function foglioPromemoriaFattura(conto, righe, cifre, ristorante, chi, quando, stampanti, pagamenti) {
+  const s = (stampanti || []).find((x) => x.attiva !== false && x.attiva !== 0 && vero(x.preconti));
+  if (!s) return null;
+  const out = [], lista = pagamenti || [], somma = lista.reduce((n, p) => n + (Number(p.importo) || 0), 0);
+  out.push({ t: perStampante((ristorante && ristorante.nome) || "").toUpperCase(), c: true, n: true });
+  out.push({ t: "PROMEMORIA FATTURA", g: true, n: true, c: true });
+  out.push({ t: "DOCUMENTO NON FISCALE", n: true, c: true });
+  out.push({ t: "TAVOLO " + perStampante(conto.tavolo), g: true, n: true, c: true });
+  out.push({ t: perStampante(cifre.coperti + " coperti - " + (chi.nome || "") + " - " + new Date(quando).toLocaleDateString("it-IT") + " " + ora(quando)), c: true });
+  out.push({ linea: true });
+  righe.forEach((r) => out.push({ t: dueColonne(r.qta + " x " + r.nome, cifra(r.totale)) }));
+  if (cifre.sconto > 0) out.push({ t: dueColonne("Sconto " + (cifre.scontoTesto || ""), "-" + cifra(cifre.sconto)), n: true });
+  if (cifre.coperto > 0) out.push({ t: dueColonne(cifre.coperti + " x Coperto", cifra(cifre.coperto)) });
+  out.push({ linea: true });
+  out.push({ t: "TOTALE CONTO EUR " + cifra(cifre.totale), n: true });
+  out.push({ t: "DA FATTURARE EUR " + cifra(somma), g: true, n: true });
+  lista.forEach((p) => out.push({ t: dueColonne("Pagato: " + (p.modo === "carta" ? "carta" : "contanti"), cifra(p.importo)) }));
+  out.push({ linea: true });
+  ["Intestare a:", "P.IVA / C.F.:", "Codice SDI / PEC:", "Indirizzo:"].forEach((v) => { out.push({ t: v }); out.push({ vuote: 1 }); out.push({ t: "................................" }); });
+  out.push({ vuote: 1 });
+  out.push({ t: "Niente scontrino: la fattura lo sostituisce.", c: true });
+  out.push({ t: "Non vale come documento fiscale.", c: true });
+  return { stampante: s, titolo: "Promemoria fattura tavolo " + conto.tavolo, righe: out };
+}
+
 // Alla romana, un foglietto per ogni quota ancora da pagare: «Pasto completo», quota 3 di 6, quanto.
 // quote = regole.quoteRomana(…). Vuoto se non c'è una stampante dei preconti.
 export function fogliQuote(conto, quote, ristorante, chi, quando, stampanti) {

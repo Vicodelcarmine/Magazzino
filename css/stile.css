@@ -760,3 +760,8 @@ h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: upper
   .testata.conto-su .incassa-su { margin-left: auto; }
 }
 @media (max-width: 699px) { .modo { padding: .4rem .15rem; } .modo strong { font-size: .88rem; } .modo .nota { font-size: .68rem; } .modo .disegno { font-size: 1.5rem; } }
+/* «con fattura»: viola, per non confonderlo coi modi di pagamento */
+.paga-fattura { margin-top: .7rem; }
+.spia.fattura { min-height: 2.8rem; border-width: 2px; border-color: #c594ff; color: #f0e4ff; font-weight: 700; }
+.spia.fattura.accesa { background: #c594ff; border-color: #c594ff; color: #1b0f2e; }
+.esito.fattura { color: #c594ff; }
