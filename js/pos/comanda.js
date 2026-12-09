@@ -425,9 +425,11 @@ export async function vistaConto(env) {
   window.addEventListener("resize", misura);
   requestAnimationFrame(misura);
   return [
-    h("div", { class: "testata" },
+    h("div", { class: "testata conto-su" },
       h("button", { type: "button", onclick: env.torna }, "‹ Sala"),
       h("h2", {}, "Tavolo " + c.tavolo, h("span", { class: "nota" }, " · " + c.coperti + " coperti · dalle " + ora(c.aperto_il))),
+      // «Incassa» sta anche qui in cima: non serve scorrere fino in fondo al conto per trovarlo.
+      env.incassa ? h("button", { type: "button", class: "primario incassa-su", onclick: env.incassa }, "💶 Incassa") : null,
       h("button", { type: "button", class: "leggero", onclick: env.azioniTavolo }, "Tavolo…")),
     corpo,
   ];
