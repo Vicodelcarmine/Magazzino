@@ -655,7 +655,13 @@ async function foglioIncasso(c, opz) {
   // I lettori di carte fra cui scegliere (se non si leggono, si incassa come senza lettori).
   let lettoriAttivi = [];
   try { lettoriAttivi = regoleLettori.attivi(await ctx.dati.lettori()); } catch (e) { lettoriAttivi = []; }
-  opz = Object.assign({}, opz, { lettori: lettoriAttivi });
+  // Una carta già mandata al lettore per questo conto (da questa finestra prima di chiuderla, o da un altro tablet) va
+  // vista anche riaprendo: altrimenti si incasserebbe una seconda volta in un altro modo mentre la carta sta passando
+  // (successo il 09/12 al tavolo 8: carta in attesa, finestra chiusa e riaperta, incassato in contanti, poi la carta è passata).
+  let inAttesa = [];
+  try { const sosp = regoleLettori.sospesi(await ctx.dati.pagamenti(true), c); // Una richiesta ferma da più di cinque minuti non blocca (centralina spenta: non è mai arrivata al lettore).
+    inAttesa = sosp.inCorso.filter((p) => Date.now() - Date.parse(p.creato_il) < 5 * 60000).concat(sosp.daRegistrare); } catch (e) { inAttesa = []; }
+  opz = Object.assign({}, opz, { lettori: lettoriAttivi, inAttesa: inAttesa });
   if (leggiBozza(c.id).length) { avviso = "Su questo tavolo ci sono piatti scelti ma non ancora inviati: inviali o toglili prima di incassare."; return disegna(); }
   if (!(cifre(c).totale > 0) && !c.pagamenti.length) { avviso = "Questo conto è a zero: non c'è niente da incassare. Se è stato aperto per sbaglio, annullalo dal tasto Tavolo."; return disegna(); }
   if (opz && opz.autorizzato) return disegnaIncasso(c, opz.autorizza || null, opz);
@@ -677,6 +683,8 @@ function disegnaIncasso(c0, autorizza, opz) {
   const S = opz.sessione || { scheda: opz.scheda || (c0.divisione ? "romana" : "tutto"), modo: null, lettore: lettori[0] || null, quote: new Set(), righe: new Map(), coperti: 0,
     ricevuti: null, libero: "", cambiaQuote: false, attese: new Map(), falliti: [], tentati: new Set(), prima: c0.pagamenti.length, detto: opz.detto || "", errore: "", lavoro: false,
     unico: scontrinoUnico, guardaFiscale: conFiscale };
+  if (!opz.sessione) (opz.inAttesa || []).forEach((r) => { const d = regoleLettori.datiDi(r).pagamento || {};
+    S.attese.set(r.id, { importo: Math.round(Number(r.importo) * 100) / 100, quante: d.cosa && d.cosa.tipo === "quote" ? Number(d.cosa.quante) || 0 : 0, lettore: r.lettore || "", stato: r.stato }); });
   let c = c0, codaF = [], impronta = "", uscita = null;
   const libero = h("input", { type: "text", inputmode: "decimal", placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
   const altro = h("input", { type: "text", inputmode: "decimal", placeholder: "altra cifra", "aria-label": "Soldi ricevuti", class: "corto" });
@@ -874,7 +882,8 @@ function disegnaIncasso(c0, autorizza, opz) {
         fatti.map((x, i) => { const p = x.pagamento, uno = q && q.perUno[i];
           return h("li", { class: "riga fatto" }, h("strong", {}, "✓ " + (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p))), h("span", { class: "nota" }, regole.cosaInParole(p.cosa) + (p.da ? " · " + p.da : "")),
             !q ? null : (regole.NON_FISCALI.indexOf(p.modo) >= 0 ? h("span", { class: "esito" }, "offerto: niente scontrino") : (perUno && uno ? statoScontrino(q, uno.parte, uno.scontrino) : null))); }),
-        Array.from(S.attese.entries()).map((x) => h("li", { class: "riga attesa" }, h("strong", {}, "⏳ Carta " + euro(x[1].importo)), h("span", { class: "nota" }, x[1].lettore + " · " + (regoleLettori.IN_PAROLE[x[1].stato] || x[1].stato)))),
+        Array.from(S.attese.entries()).map((x) => h("li", { class: "riga attesa" }, h("strong", {}, "⏳ Carta " + euro(x[1].importo)), h("span", { class: "nota" }, x[1].lettore + " · " + (regoleLettori.IN_PAROLE[x[1].stato] || x[1].stato)),
+          h("span", { class: "nota" }, "Se il cliente ci ripensa, annulla dal lettore (tasto rosso): qui compare «non passata».")))),
         S.falliti.map((f, i) => h("li", { class: "riga male" }, h("strong", {}, "✗ Carta " + euro(f.importo) + " NON passata"), h("span", { class: "nota" }, f.esito || "Il pagamento non è andato a buon fine."),
           h("button", { type: "button", class: "leggero", onclick: () => { S.falliti.splice(i, 1); ridisegna(); } }, "Ho capito")))),
       // Lo scontrino unico del conto (sempre così se il conto non è alla romana): si fa quando è tutto pagato.
@@ -987,6 +996,7 @@ function disegnaIncasso(c0, autorizza, opz) {
             if (f && f.stato === "aperto" && f.pagamentiLettore.indexOf(riga.id) < 0) { await scriviQui(eventoDaLettore(f, riga, autorizza).ev); S.detto = "Segnati " + euro(riga.importo) + " · Carta."; await scontrinoDaSolo(); }
             else if (f) c = f;
             S.attese.delete(x[0]);
+            if (!S.attese.size && /carta in attesa|ultima quota/.test(S.errore)) S.errore = "";   // l'avviso «aspetta la carta» non serve più
           } else if (riga.stato === "rifiutato" || riga.stato === "errore") { S.falliti.push({ importo: x[1].importo, esito: riga.esito || "" }); S.attese.delete(x[0]); }
         }
       }
