@@ -91,6 +91,7 @@ export function creaDispositivo(opzioni) {
       return (await conChiave("cassa_scrivi", { tabella: tabella, righe: Array.isArray(righe) ? righe : [righe] })) || [];
     },
     modifica: vietato,
-    funzione: vietato,
+    // L'unica funzione che un dispositivo può chiamare: la ricerca di una partita IVA (per la fattura).
+    funzione(nome, argomenti) { return nome === "partita_iva" ? conChiave(nome, argomenti || {}) : vietato(); },
   };
 }

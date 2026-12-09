@@ -42,6 +42,7 @@ import * as giornatePagina from "./schermate/giornate.js";
 import * as lettoriPagina from "./schermate/lettori.js";
 import * as registratorePagina from "./schermate/registratore.js";
 import * as repartiPagina from "./schermate/reparti-cassa.js";
+import * as fattureClientiPagina from "./schermate/fatture-clienti.js";
 import { vociDaSistemare } from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import { preparaSuono, suona, mostraAvviso } from "./avviso.js";
@@ -259,6 +260,7 @@ async function naviga() {
     else if (sezione === "reparti") vista = await repartiPagina.pagina(ctx, naviga);
     else if (sezione === "lettori") vista = await lettoriPagina.pagina(ctx, naviga);
     else if (sezione === "registratore") vista = await registratorePagina.pagina(ctx, naviga);
+    else if (sezione === "fatture-clienti") vista = await fattureClientiPagina.pagina(ctx, naviga);
     else if (sezione === "giornate") vista = await giornatePagina.pagina(ctx, naviga);
     else if (sezione === "dispositivi") vista = await dispositiviPagina.pagina(ctx, naviga);
     else if (sezione === "personale") vista = await salaPagina.personale(ctx, naviga);

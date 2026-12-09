@@ -20,6 +20,7 @@ import * as giornata from "./giornata.js";
 import * as regoleLettori from "./lettori.js";
 import * as stampa from "./stampa.js";
 import * as fiscale from "./fiscale.js";
+import * as fatture from "./fatture.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -748,7 +749,7 @@ function disegnaIncasso(c0, autorizza, opz) {
     try {
       const quando = new Date().toISOString(), k = cifre(c);
       const foglio = stampa.foglioPromemoriaFattura(c, regole.righeDelConto(c), Object.assign({}, k, { scontoTesto: regole.scontoInParole(c) }), ctx.ristorante, chi, quando, await ctx.dati.stampanti(),
-        pagamenti.map((p) => ({ modo: p.modo, importo: regole.incassato(p) })));
+        pagamenti.map((p) => ({ modo: p.modo, importo: regole.incassato(p) })), c.fatturaCliente || null);
       if (!foglio) { S.errore = "Il promemoria della fattura non è uscito: non c'è una stampante dei preconti."; return; }
       const rif = nuovoId();
       await ctx.dati.accodaStampe([foglio, foglio].map((f) => stampa.inCoda(f, contoId, rif)));
@@ -820,6 +821,55 @@ function disegnaIncasso(c0, autorizza, opz) {
     try { await scriviQui(regole.evento("conto_incassato", contoId, regole.datiChiusura(c, prezzo, null), chi, autorizza)); await scontrinoDaSolo(); }
     catch (e) { S.errore = (e && e.message) || "Non salvato."; }
     S.lavoro = false; ridisegna();
+  }
+
+  // ----- il cliente della fattura: si cerca fra quelli già usati o si scrive; resta scritto sul conto -----
+  const CAMPI_CLIENTE = [["piva", "Partita IVA o codice fiscale", "text"], ["nome", "Intestare a", "text"], ["indirizzo", "Indirizzo", "text"], ["cap", "CAP", "numeric"], ["comune", "Comune", "text"], ["provincia", "Prov.", "text"], ["recapito", "Codice SDI o PEC", "email"]];
+  let moduloCliente = null, campiCliente = {}, noti = [];
+  const riempiCliente = (k) => { const x = k || {}; CAMPI_CLIENTE.forEach((f) => { campiCliente[f[0]].value = f[0] === "recapito" ? fatture.recapito(x) : (f[0] === "piva" ? (x.piva || x.cf || "") : (x[f[0]] || "")); }); };
+  async function apriCliente() {
+    try { noti = fatture.clienti(await ctx.dati.eventiCassa()); } catch (e) { noti = []; }
+    campiCliente = {};
+    const trovati = h("div", { class: "cliente-trovati" });
+    const cerca = h("input", { type: "search", placeholder: "🔎 Cerca un cliente già usato (nome o partita IVA)", "aria-label": "Cerca un cliente già usato", autocomplete: "off" });
+    const mostra = () => metti(trovati, fatture.cercaClienti(noti, cerca.value).slice(0, 6).map((k) => h("button", { type: "button", class: "spia", onclick: () => { riempiCliente(k); cerca.value = ""; mostra(); } }, fatture.clienteInBreve(k))));
+    cerca.addEventListener("input", mostra);
+    CAMPI_CLIENTE.forEach((f) => { campiCliente[f[0]] = h("input", { type: "text", inputmode: f[2], autocomplete: "off", autocapitalize: f[0] === "recapito" ? "off" : "characters", "aria-label": f[1] }); });
+    riempiCliente(c.fatturaCliente);
+    // «Cerca»: dalla partita IVA arrivano nome e indirizzo (archivio europeo). Se non arriva niente si scrive a mano.
+    const trovata = h("p", { class: "nota", role: "status" });
+    const cercaIva = h("button", { type: "button", class: "spia fattura", onclick: async () => {
+      cercaIva.disabled = true; trovata.textContent = "Cerco…";
+      let r = null, guasto = null;
+      try { r = await ctx.dati.cercaPartitaIva(campiCliente.piva.value); } catch (e) { guasto = e; }
+      cercaIva.disabled = false;
+      if (r && r.esito === "trovata") { const d = fatture.daVies(r); ["nome", "indirizzo", "cap", "comune", "provincia"].forEach((n) => { if (d[n]) campiCliente[n].value = d[n]; }); trovata.textContent = "✓ Trovata: " + d.nome + ". Controlla e chiedi il codice SDI o la PEC."; }
+      else trovata.textContent = fatture.esitoRicerca(r, guasto);
+    } }, "🔎 Cerca i dati");
+    moduloCliente = h("div", { class: "paga-cliente" },
+      h("h4", {}, "📄 A chi va la fattura"),
+      noti.length ? [cerca, trovati] : null,
+      h("div", { class: "cliente-campi" }, CAMPI_CLIENTE.map((f) => h("label", { class: "cliente-" + f[0] }, h("span", {}, f[1]), f[0] === "piva" ? h("div", { class: "con-tasto" }, campiCliente[f[0]], cercaIva) : campiCliente[f[0]]))),
+      trovata,
+      h("p", { class: "nota" }, "Quello che non sai adesso lo completi dopo dal magazzino, pagina «Fatture ai clienti». Senza codice SDI né PEC la fattura parte lo stesso."));
+    mostra();
+    S.vistaCliente = true; S.errore = ""; ridisegna();
+  }
+  async function salvaCliente() {
+    if (S.lavoro) return;
+    const k = {}; CAMPI_CLIENTE.forEach((f) => { k[f[0]] = campiCliente[f[0]].value; });
+    const pulito = fatture.pulisciCliente(k);
+    if (fatture.clienteVuoto(pulito)) { S.errore = "Scrivi almeno il nome o la partita IVA."; sbaglio.textContent = S.errore; return; }
+    S.lavoro = true;
+    try { await scriviQui(regole.evento("fattura_cliente", contoId, { tavolo: c.tavolo, cliente: pulito }, chi, autorizza)); S.vistaCliente = false; S.errore = ""; }
+    catch (e) { S.errore = (e && e.message) || "Non salvato."; }
+    S.lavoro = false; ridisegna();
+  }
+  function rigaCliente() {
+    const k = c.fatturaCliente, manca = k ? fatture.mancaAlCliente(k) : [];
+    return h("div", { class: "cliente-scelto" },
+      k ? h("p", {}, h("strong", {}, "👤 " + fatture.clienteInBreve(k)), manca.length ? h("span", { class: "nota" }, " · da completare: " + manca.join(", ")) : h("span", { class: "nota" }, " · dati completi")) : null,
+      h("button", { type: "button", class: k ? "leggero" : "spia fattura", onclick: apriCliente }, k ? "Cambia cliente" : "👤 Scrivi i dati del cliente"));
   }
 
   // ----- ciò che si vede -----
@@ -939,7 +989,8 @@ function disegnaIncasso(c0, autorizza, opz) {
       regole.NON_FISCALI.indexOf(S.modo) >= 0 ? null : h("div", { class: "paga-fattura" },
         h("button", { type: "button", class: "spia fattura" + (S.fattura ? " accesa" : ""), "aria-pressed": S.fattura ? "true" : "false", onclick: () => { S.fattura = !S.fattura; ridisegna(); } },
           (S.fattura ? "✓ " : "") + "📄 Con fattura: niente scontrino"),
-        S.fattura ? h("p", { class: "nota" }, "Questo pagamento resta " + (S.modo === "carta" ? "sulla carta" : S.modo === "contanti" ? "nei contanti" : "nel suo modo") + ", ma lo scontrino non parte. Esce un promemoria in 2 copie sulla stampante dei preconti. La fattura si fa a parte.") : null)];
+        S.fattura ? h("p", { class: "nota" }, "Questo pagamento resta " + (S.modo === "carta" ? "sulla carta" : S.modo === "contanti" ? "nei contanti" : "nel suo modo") + ", ma lo scontrino non parte. Esce un promemoria in 2 copie sulla stampante dei preconti. Il file della fattura lo trovi nel magazzino, pagina «Fatture ai clienti».") : null,
+        S.fattura ? rigaCliente() : null)];
   }
   const somma = h("p", { class: "somma-incasso" }), tasto = h("button", { type: "button", class: "primario grande" }), sbaglio = h("p", { class: "errore", role: "alert" });
   function piede() {
@@ -971,6 +1022,15 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("p", { class: "nota" }, "Totale " + euro(k.totale) + (aperto() ? (c.pagato ? " · pagati " + euro(c.pagato) : "") + " · restano " + euro(resta()) : " · tutto pagato"))),
       conFiscale && fiscale.pagamentiDi(c).length ? h("button", { type: "button", class: "leggero", onclick: () => { clearInterval(orologio); foglioScontrino(contoId); } }, "🧾 Scontrini…") : null,
       h("button", { type: "button", onclick: esci }, aperto() ? "Chiudi" : "Torna in sala"));
+    // Si stanno scrivendo i dati del cliente: il modulo resta fermo dov'è (ridisegnarlo toglierebbe la tastiera).
+    if (S.vistaCliente && aperto() && moduloCliente) {
+      if (!corpo.contains(moduloCliente)) metti(corpo, moduloCliente);
+      sbaglio.textContent = S.errore;
+      metti(fondo, sbaglio, h("div", { class: "paga-riga" }, h("button", { type: "button", onclick: () => { S.vistaCliente = false; S.errore = ""; ridisegna(); } }, "Indietro"),
+        h("button", { type: "button", class: "primario grande", disabled: S.lavoro, onclick: salvaCliente }, S.lavoro ? "Un momento…" : "Usa questo cliente")));
+      return;
+    }
+    S.vistaCliente = false;
     if (!aperto()) {
       // Il tavolo è chiuso: resta in vista ciò che è stato pagato e a che punto sono gli scontrini.
       metti(corpo, h("div", { class: "paga-finito" },

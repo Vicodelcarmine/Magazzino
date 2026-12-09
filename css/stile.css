@@ -765,3 +765,32 @@ h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: upper
 .spia.fattura { min-height: 2.8rem; border-width: 2px; border-color: #c594ff; color: #f0e4ff; font-weight: 700; }
 .spia.fattura.accesa { background: #c594ff; border-color: #c594ff; color: #1b0f2e; }
 .esito.fattura { color: #c594ff; }
+/* il cliente della fattura: campi grandi, due per riga sul tablet, uno sul telefono */
+.cliente-scelto { margin-top: .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cliente-scelto p { margin: 0; flex: 1 1 14rem; }
+.paga-cliente h4 { margin: 0 0 .5rem; }
+.paga-cliente input { width: 100%; min-height: 2.8rem; font-size: 1.05rem; }
+.cliente-trovati { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.cliente-campi { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .55rem; margin-top: .4rem; }
+.cliente-campi label { display: block; grid-column: span 3; }
+.cliente-campi label span { display: block; font-size: .82rem; opacity: .8; margin-bottom: .15rem; }
+.cliente-campi .cliente-indirizzo { grid-column: span 6; }
+.cliente-campi .con-tasto { display: flex; gap: .4rem; align-items: stretch; }
+.cliente-campi .con-tasto input { flex: 1 1 auto; min-width: 0; }
+.cliente-campi .con-tasto button { flex: 0 0 auto; white-space: nowrap; min-height: 2.8rem; }
+.cliente-campi .cliente-cap { grid-column: span 1; }
+.cliente-campi .cliente-comune { grid-column: span 4; }
+.cliente-campi .cliente-provincia { grid-column: span 1; }
+.cliente-campi .cliente-recapito { grid-column: span 6; }
+@media (max-width: 699px) {
+  .cliente-campi label, .cliente-campi .cliente-comune { grid-column: span 6; }
+  .cliente-campi .cliente-cap { grid-column: span 4; }
+  .cliente-campi .cliente-provincia { grid-column: span 2; }
+}
+/* pagina «Fatture ai clienti» del magazzino */
+.fattura-scheda .cliente-campi { max-width: 46rem; }
+.fattura-scheda input { width: 100%; }
+.fattura-numeri { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem; max-width: 46rem; margin-top: .6rem; }
+.fattura-numeri label span { display: block; font-size: .82rem; opacity: .8; margin-bottom: .15rem; }
+.fattura-numeri .larga { grid-column: span 2; }
+@media (max-width: 699px) { .fattura-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

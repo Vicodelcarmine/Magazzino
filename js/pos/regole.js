@@ -135,6 +135,10 @@ export const EVENTI = {
   cassa_chiusa: "Chiusura di giornata",
   incasso_annullato: "Incasso annullato: tavolo riaperto",
   incasso_veloce: "Incasso veloce senza tavolo",
+  fattura_cliente: "Dati del cliente per la fattura",
+  fattura_fatta: "Fattura fatta",
+  fattura_non_fatta: "Fattura da rifare",
+  fattura_intestazione: "Dati di chi emette le fatture",
 };
 
 // ----- le righe della comanda -----
@@ -274,6 +278,10 @@ export function conti(eventi) {
       if (c.stato === "incassato") { c.stato = "aperto"; c.riaperto = { il: e.avvenuto_il, da: e.persona_nome || "", motivo: d.motivo || "", era: c.incasso }; c.incasso = null; c.chiuso_il = null; c.incassato_da = ""; }
       return;
     }
+    // La fattura si sistema anche a conto chiuso (i dati del cliente arrivano spesso dopo, dal magazzino).
+    if (e.tipo === "fattura_cliente") { c.fatturaCliente = d.cliente && typeof d.cliente === "object" ? d.cliente : null; return; }
+    if (e.tipo === "fattura_fatta") { c.fattura = { numero: d.numero || "", data: d.data || "", file: d.file || "", a_mano: d.a_mano === true, il: e.avvenuto_il, da: e.persona_nome || "" }; if (d.cliente && typeof d.cliente === "object") c.fatturaCliente = d.cliente; return; }
+    if (e.tipo === "fattura_non_fatta") { c.fattura = null; return; }
     if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
     else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; }
@@ -793,6 +801,9 @@ export function descrivi(e) {
     + (d.automatica ? "" : ", contanti contati " + euroTesto(d.contati) + (Math.abs(Number(d.differenza) || 0) >= 0.01 ? " (differenza " + (d.differenza > 0 ? "+" : "−") + euroTesto(Math.abs(d.differenza)) + ")" : " (tornano)"));
   if (e.tipo === "incasso_veloce") return "Incasso veloce senza tavolo: " + euroTesto(d.importo) + (d.lettore ? " sul lettore " + d.lettore : "") + " (fuori dal totale)";
   if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "");
+  if (e.tipo === "fattura_cliente") return "Fattura del " + tav + ": intestata a " + ((d.cliente && d.cliente.nome) || "?");
+  if (e.tipo === "fattura_fatta") return d.a_mano ? "Fattura del " + tav + " segnata come già fatta a mano" : "Fattura " + (d.numero || "") + " del " + tav + (d.importo ? " (" + euroTesto(d.importo) + ")" : "") + ": file preparato";
+  if (e.tipo === "fattura_non_fatta") return "Fattura del " + tav + " rimessa fra quelle da fare";
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "abbuono_messo") return "Abbuono sul " + tav + ": − " + euroTesto(d.importo) + (d.dopo ? " (da " + euroTesto(d.prima) + " a " + euroTesto(d.dopo) + ")" : "");

@@ -142,7 +142,7 @@ export function foglioPreconto(conto, righe, cifre, ristorante, chi, quando, sta
 // Il promemoria di una fattura: il conto com'è, quanto è stato pagato con fattura e le righe da riempire coi dati del
 // cliente. Esce sulla stampante dei preconti (in due copie, le chiede la cassa). NON è un documento fiscale.
 // pagamenti = quelli «con fattura» ({ modo, importo }). null se non c'è una stampante dei preconti.
-export function foglioPromemoriaFattura(conto, righe, cifre, ristorante, chi, quando, stampanti, pagamenti) {
+export function foglioPromemoriaFattura(conto, righe, cifre, ristorante, chi, quando, stampanti, pagamenti, cliente) {
   const s = (stampanti || []).find((x) => x.attiva !== false && x.attiva !== 0 && vero(x.preconti));
   if (!s) return null;
   const out = [], lista = pagamenti || [], somma = lista.reduce((n, p) => n + (Number(p.importo) || 0), 0);
@@ -160,7 +160,13 @@ export function foglioPromemoriaFattura(conto, righe, cifre, ristorante, chi, qu
   out.push({ t: "DA FATTURARE EUR " + cifra(somma), g: true, n: true });
   lista.forEach((p) => out.push({ t: dueColonne("Pagato: " + (p.modo === "carta" ? "carta" : "contanti"), cifra(p.importo)) }));
   out.push({ linea: true });
-  ["Intestare a:", "P.IVA / C.F.:", "Codice SDI / PEC:", "Indirizzo:"].forEach((v) => { out.push({ t: v }); out.push({ vuote: 1 }); out.push({ t: "................................" }); });
+  // I dati del cliente già scritti in cassa si stampano; quelli che mancano restano da riempire a penna.
+  const k = cliente || {};
+  [["Intestare a:", k.nome], ["P.IVA / C.F.:", k.piva || k.cf], ["Codice SDI / PEC:", k.sdi || k.pec], ["Indirizzo:", [k.indirizzo, [k.cap, k.comune, k.provincia].filter(Boolean).join(" ")].filter(Boolean).join(" - ")]].forEach((v) => {
+    out.push({ t: v[0] });
+    if (v[1]) out.push({ t: perStampante(v[1]), n: true });
+    else { out.push({ vuote: 1 }); out.push({ t: "................................" }); }
+  });
   out.push({ vuote: 1 });
   out.push({ t: "Niente scontrino: la fattura lo sostituisce.", c: true });
   out.push({ t: "Non vale come documento fiscale.", c: true });

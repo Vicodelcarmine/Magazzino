@@ -781,6 +781,9 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       daRivedere.add("fiscale_coda");
       return (fatte && fatte[0]) || riga;
     },
+    // Ragione sociale e indirizzo da una partita IVA (archivio europeo VIES, chiesto dall'archivio: vedi 0041).
+    // Rende { esito: "trovata" | "non_trovata" | "non_risponde" | "formato", nome, indirizzo }. Serve la rete.
+    cercaPartitaIva(numero) { return archivioVero.funzione("partita_iva", { numero: String(numero || "") }); },
     // Accende (da adesso) o spegne lo scontrino dalla cassa nuova.
     async salvaScontrinoCassa(acceso) {
       const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { scontrino_dal: acceso ? new Date().toISOString() : null });
