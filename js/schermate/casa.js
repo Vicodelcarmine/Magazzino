@@ -28,6 +28,7 @@ const CASSA_NUOVA = [
   ["dispositivi", "📱", "Dispositivi", "tablet collegati alla cassa"],
   ["giornate", "💰", "Giornate", "aperture, chiusure, contanti"],
   ["fatture-clienti", "📄", "Fatture ai clienti", "il file per Aruba"],
+  ["cruscotto", "📊", "Incasso al cruscotto", "la sera alla dashboard"],
 ];
 const ANAGRAFICA = [
   ["piatti", "🍽️", "Menu", "i piatti che vendi"],

@@ -21,6 +21,7 @@ import * as regoleLettori from "./lettori.js";
 import * as stampa from "./stampa.js";
 import * as fiscale from "./fiscale.js";
 import * as fatture from "./fatture.js";
+import * as cruscotto from "./cruscotto.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -70,6 +71,7 @@ setInterval(() => {
   // e lo schermo non si aggiornerebbe mai.
   if (chi && !disegnando && (vista === "sala" || (vista === "conto" && inStampa)) && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
   controllaChiusura();
+  controllaCruscotto();
 }, 5000);
 let ultimoRinfresco = 0;
 
@@ -1739,6 +1741,7 @@ function chiudiGiornata() {
         const tasto = ev.currentTarget; tasto.disabled = true;
         let dati; try { dati = giornata.datiChiusura(await ctx.dati.eventiCassa(), Date.now(), contati.value); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
         const ok = await scrivi(regole.evento("cassa_chiusa", null, dati, chi, autorizza));
+        if (ok) { cruscottoGuardatoIl = 0; controllaCruscotto(); }
         if (ok) { avviso = "Giornata chiusa: incasso " + euro(dati.totale) + (Math.abs(dati.differenza) < 0.01 ? ", i contanti tornano." : ", differenza di contanti " + euro(Math.abs(dati.differenza)) + (dati.differenza > 0 ? " in più." : " in meno.")); disegna();
           if (fiscale.acceso(ctx.ristorante)) chiusuraFiscale(true); }
       } }, "Chiudi la giornata"),
@@ -1747,6 +1750,27 @@ function chiudiGiornata() {
     setTimeout(() => contati.focus(), 0);
   });
 }
+// L'incasso delle sere finite va al cruscotto del menu (vedi cruscotto.js). Lo fa qualunque cassa accesa, ogni dieci
+// minuti e subito dopo una chiusura; ciò che ha già proposto non lo ripropone, e l'archivio salta le sere già
+// mandate uguali. In silenzio: se non riesce si riprova al giro dopo, e il titolare lo vede dal magazzino.
+let cruscottoGuardatoIl = 0, cruscottoInCorso = false;
+const cruscottoProposte = new Map();   // sera → ciò che è stato proposto l'ultima volta
+async function controllaCruscotto() {
+  if (!ctx || cruscottoInCorso || Date.now() - cruscottoGuardatoIl < 10 * 60000) return;
+  cruscottoGuardatoIl = Date.now(); cruscottoInCorso = true;
+  try {
+    const sere = cruscotto.daMandare(await ctx.dati.eventiCassa(), Date.now());
+    for (const s of sere) {
+      const segno = JSON.stringify(s);
+      if (cruscottoProposte.get(s.sera) === segno) continue;
+      const r = await ctx.dati.mandaAlCruscotto(s);
+      if (r && r.esito === "spento") { cruscottoGuardatoIl = Date.now() + 50 * 60000; break; }   // non collegato: si richiede fra un'ora
+      if (r && (r.esito === "ok" || r.esito === "gia" || r.esito === "prima")) cruscottoProposte.set(s.sera, segno);
+    }
+  } catch (e) { /* senza rete o archivio non aggiornato: al prossimo giro */ }
+  cruscottoInCorso = false;
+}
+
 // Dopo le 02:00 la giornata si chiude da sola: prima un avviso di un minuto, poi la chiusura «automatica, contanti
 // non verificati». Con tavoli ancora aperti non parte. Vale anche su una cassa ferma al tastierino.
 let chiusuraGuardataIl = 0, chiusuraRimandataA = 0, contoAllaRovescia = null;
@@ -1777,6 +1801,7 @@ async function controllaChiusura() {
         const g = giornata.inCorso(freschi);
         const ev = Object.assign(regole.eventoAutomatico("cassa_chiusa", giornata.datiChiusura(freschi, Date.now(), null)), { id: await giornata.idChiusuraAutomatica(ctx.ristorante.id, g.inizio) });
         await ctx.dati.registraEvento(ev, dispositivo());
+        cruscottoGuardatoIl = 0;
         avviso = "Giornata chiusa in automatico: i contanti non sono stati verificati. Alla prossima apertura conta il cassetto.";
       }
     } catch (e) { if (!(e && e.tipo === "doppione")) avviso = "Non sono riuscito a chiudere la giornata in automatico: " + ((e && e.message) || "errore") + "."; }

@@ -91,7 +91,12 @@ export function creaDispositivo(opzioni) {
       return (await conChiave("cassa_scrivi", { tabella: tabella, righe: Array.isArray(righe) ? righe : [righe] })) || [];
     },
     modifica: vietato,
-    // L'unica funzione che un dispositivo può chiamare: la ricerca di una partita IVA (per la fattura).
-    funzione(nome, argomenti) { return nome === "partita_iva" ? conChiave(nome, argomenti || {}) : vietato(); },
+    // Le sole funzioni che un dispositivo può chiamare: la ricerca di una partita IVA (per la fattura) e l'invio
+    // dell'incasso della sera al cruscotto. Il ristorante lo dice la chiave, non ciò che arriva da qui.
+    funzione(nome, argomenti) {
+      if (nome === "partita_iva") return conChiave(nome, argomenti || {});
+      if (nome === "cruscotto_manda") { const a = Object.assign({}, argomenti); delete a.r; return conChiave(nome, a); }
+      return vietato();
+    },
   };
 }

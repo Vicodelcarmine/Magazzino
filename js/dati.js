@@ -784,6 +784,14 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Ragione sociale e indirizzo da una partita IVA (archivio europeo VIES, chiesto dall'archivio: vedi 0041).
     // Rende { esito: "trovata" | "non_trovata" | "non_risponde" | "formato", nome, indirizzo }. Serve la rete.
     cercaPartitaIva(numero) { return archivioVero.funzione("partita_iva", { numero: String(numero || "") }); },
+    // ----- l'incasso della sera al cruscotto del menu (vedi pos/cruscotto.js e 0042). Sempre dal vivo -----
+    // Manda UNA sera: risponde { esito: ok | gia | spento | prima | errore | non_risponde, dettaglio }.
+    mandaAlCruscotto(s) {
+      return archivioVero.funzione("cruscotto_manda", { r: ristoranteId, sera: s.sera, incasso: s.incasso, coperti: s.coperti, conti: s.conti, dettaglio: s.dettaglio });
+    },
+    cruscottoStato() { return archivioVero.funzione("cruscotto_stato", { r: ristoranteId }); },
+    cruscottoCollega(chiave, dal) { return archivioVero.funzione("cruscotto_collega", { r: ristoranteId, chiave: chiave || null, dal: dal || null }); },
+    cruscottoStacca() { return archivioVero.funzione("cruscotto_stacca", { r: ristoranteId }); },
     // Accende (da adesso) o spegne lo scontrino dalla cassa nuova.
     async salvaScontrinoCassa(acceso) {
       const r = await archivioVero.modifica("ristoranti", { id: ristoranteId }, { scontrino_dal: acceso ? new Date().toISOString() : null });
