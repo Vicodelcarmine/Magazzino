@@ -41,7 +41,9 @@ export function inCorso(eventi) {
 // il titolare vuole tenere d'occhio — conti annullati, righe tolte dopo l'invio, sconti, omaggi.
 export function riepilogo(eventi, da, a) {
   const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
-  const out = { incassi: { contanti: 0, carta: 0, amici: 0 }, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0, conFattura: 0,
+  // «Offerto» (modo «amici»): deciso dal titolare il 15/12/2026, i soldi li mette lui. Quindi sta DENTRO i contanti
+  // (e nei contanti che devono esserci nel cassetto) e dentro l'incasso; «offerto» dice quanta parte è, per vederla.
+  const out = { incassi: { contanti: 0, carta: 0 }, offerto: 0, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0, conFattura: 0,
     annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 },
     // incassi veloci senza tavolo: si contano a parte e NON entrano nel totale (il conto di quei soldi si fa altrove)
     veloci: { quanti: 0, valore: 0, perLettore: {} } };
@@ -60,6 +62,7 @@ export function riepilogo(eventi, da, a) {
       // i soldi presi davvero: coi contanti c'è l'arrotondamento ai 5 centesimi (vedi regole.arrotondaContanti)
       const presi = regole.incassato(p);
       out.incassi[modo] = soldi(out.incassi[modo] + presi);
+      if (p.modo === "amici") out.offerto = soldi(out.offerto + presi);
       out.totale = soldi(out.totale + presi);
       out.arrotondamenti = soldi(out.arrotondamenti + (Number(p.arrotondamento) || 0));
       // con la carta: quanto ha preso ogni lettore (senza nome = segnato a mano prima che i lettori esistessero)

@@ -8,9 +8,12 @@ const voce = (nome, valore, classe) => h("li", { class: "voce" }, h("span", {}, 
 
 function cifre(r, k) {
   return [
-    h("ul", { class: "voci" }, voce("Contanti", euro(r.incassi.contanti)), voce("Carta", euro(r.incassi.carta)),
+    h("ul", { class: "voci" }, voce("Contanti", euro(r.incassi.contanti)),
+      // l'offerto dal titolare sta dentro i contanti: qui si vede quanta parte è
+      r.offerto ? h("li", { class: "voce offerto" }, h("span", {}, "   🤝 di cui offerto (senza scontrino)"), h("strong", {}, euro(r.offerto))) : null,
+      voce("Carta", euro(r.incassi.carta)),
       Object.keys(r.perLettore || {}).filter((l) => l !== "non indicato").length ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
-      r.incassi.amici ? voce("Amici (offerto, non fiscale)", euro(r.incassi.amici)) : null,
+      r.incassi.amici ? voce("Offerto (allora fuori dai contanti)", euro(r.incassi.amici)) : null,
       r.arrotondamenti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui arrotondamenti dei contanti"), h("span", { class: "nota" }, (r.arrotondamenti > 0 ? "+" : "−") + euro(Math.abs(r.arrotondamenti)))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),
       r.veloci && r.veloci.quanti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "Incassi veloci senza tavolo: " + r.veloci.quanti + " (carta, fuori dal totale)"), h("span", { class: "nota" }, euro(r.veloci.valore))) : null),

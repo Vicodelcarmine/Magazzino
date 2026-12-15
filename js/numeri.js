@@ -30,6 +30,16 @@ export function perCampo(n, decimali) {
   return String(Math.round(x * p) / p).replace(".", ",");
 }
 
+// I soldi si scrivono SENZA virgola, come sul registratore: la virgola la mette il campo, due cifre da destra.
+// «3550» → «35,50», «5» → «0,05», «0» → «0,00» (zero si deve poter scrivere), niente cifre → vuoto.
+// Si passa il testo del campo com'è dopo ogni tasto: cancellando una cifra le altre scorrono a destra.
+export function centesimi(testo) {
+  const cifre = String(testo == null ? "" : testo).replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 8);
+  if (!cifre) return "";
+  const p = cifre.padStart(3, "0");
+  return p.slice(0, -2) + "," + p.slice(-2);
+}
+
 export function euro(n) {
   const x = Number(n);
   if (n == null || n === "" || !Number.isFinite(x)) return "—";

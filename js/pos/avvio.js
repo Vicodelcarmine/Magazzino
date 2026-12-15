@@ -14,7 +14,7 @@ import { schermataAccesso, schermataScegliRistorante } from "../schermate/access
 import { applicaSfondo, sfondoScelto } from "../sfondo.js";
 import * as regole from "./regole.js";
 import { vistaConto, leggiBozza, bozzaFerma } from "./comanda.js";
-import { euro } from "../numeri.js";
+import { euro, centesimi } from "../numeri.js";
 import * as portaMenu from "./porta-menu.js";
 import * as giornata from "./giornata.js";
 import * as regoleLettori from "./lettori.js";
@@ -76,6 +76,11 @@ setInterval(() => {
 let ultimoRinfresco = 0;
 
 function mostra(nodo) { radice.replaceChildren(nodo); }
+// Un campo dove si scrivono soldi: solo cifre, la virgola si mette da sola («3550» → «35,50», vedi numeri.centesimi).
+// La regola è la prima cosa che succede a ogni tasto: chi ascolta il campo dopo trova già il valore con la virgola.
+function campoSoldi(attributi) {
+  return h("input", Object.assign({ type: "text", inputmode: "numeric", autocomplete: "off", oninput: (ev) => { ev.target.value = centesimi(ev.target.value); } }, attributi));
+}
 function chiudiFoglio() { if (foglioAperto) { foglioAperto.remove(); foglioAperto = null; } }
 function foglio(titolo, ...contenuto) {
   chiudiFoglio();
@@ -398,8 +403,8 @@ function foglioSconto(c, opz) {
     const altra = h("input", { type: "text", inputmode: "decimal", placeholder: "altra %", class: "corto", "aria-label": "Altra percentuale" });
     const errore = h("p", { class: "errore", role: "alert" });
     // L'abbuono in euro: quanto togliere, oppure il prezzo tondo che il cliente paga. Serve il permesso degli sconti a mano.
-    const togli = h("input", { type: "text", inputmode: "decimal", placeholder: "togli €", class: "corto", "aria-label": "Quanti euro togliere" });
-    const tondo = h("input", { type: "text", inputmode: "decimal", placeholder: "paga €", class: "corto", "aria-label": "Prezzo tondo che paga" });
+    const togli = campoSoldi({ placeholder: "togli €", class: "corto", "aria-label": "Quanti euro togliere" });
+    const tondo = campoSoldi({ placeholder: "paga €", class: "corto", "aria-label": "Prezzo tondo che paga" });
     const erroreAbbuono = h("p", { class: "errore", role: "alert" });
     function mettiAbbuono() {
       erroreAbbuono.textContent = "";
@@ -689,8 +694,8 @@ function disegnaIncasso(c0, autorizza, opz) {
   if (!opz.sessione) (opz.inAttesa || []).forEach((r) => { const d = regoleLettori.datiDi(r).pagamento || {};
     S.attese.set(r.id, { importo: Math.round(Number(r.importo) * 100) / 100, quante: d.cosa && d.cosa.tipo === "quote" ? Number(d.cosa.quante) || 0 : 0, lettore: r.lettore || "", stato: r.stato }); });
   let c = c0, codaF = [], impronta = "", uscita = null;
-  const libero = h("input", { type: "text", inputmode: "decimal", placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
-  const altro = h("input", { type: "text", inputmode: "decimal", placeholder: "altra cifra", "aria-label": "Soldi ricevuti", class: "corto" });
+  const libero = campoSoldi({ placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
+  const altro = campoSoldi({ placeholder: "altra cifra", "aria-label": "Soldi ricevuti", class: "corto" });
   const numero = (campo) => { const n = Number(String(campo.value).trim().replace(",", ".")); return String(campo.value).trim() === "" || Number.isNaN(n) ? null : n; };
   libero.addEventListener("input", () => { S.libero = libero.value; piede(); });
   altro.addEventListener("input", () => { S.ricevuti = numero(altro); piede(); });
@@ -985,7 +990,7 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("div", { class: "dose" }, spia(S.ricevuti != null && Math.abs(S.ricevuti - contanti) < 0.005, "Giusti", () => { S.ricevuti = contanti; altro.value = ""; ridisegna(); }),
           tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); })), altro),
         resto ? h("p", { class: "resto" + (S.ricevuti >= contanti - 0.004 ? "" : " manca") }, resto) : null) : null,
-      S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: resta scritto come incasso e come merce consumata, ma non va sullo scontrino.") : null,
+      S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: conta nei contanti del cassetto e nell'incasso della giornata (resta in evidenza come offerto). Non va sullo scontrino.") : null,
       // Chi vuole la fattura (fatta a parte) non deve avere anche lo scontrino: si accende PRIMA di incassare.
       S.modo === "personale" ? h("p", { class: "nota" }, "Pasto del personale: scarica il magazzino, ma non è un incasso. Niente scontrino, e nella chiusura di giornata non compare.") : null,
       regole.NON_FISCALI.indexOf(S.modo) >= 0 ? null : h("div", { class: "paga-fattura" },
@@ -1583,11 +1588,13 @@ function vociGiornata(r, k) {
   return [
     h("ul", { class: "voci" },
       h("li", { class: "voce" }, h("span", {}, "Contanti"), h("strong", {}, euro(r.incassi.contanti))),
+      // l'offerto dal titolare sta dentro i contanti (li mette lui): qui si vede quanta parte è
+      r.offerto ? h("li", { class: "voce offerto" }, h("span", {}, "   🤝 di cui offerto (senza scontrino)"), h("strong", {}, euro(r.offerto))) : null,
       r.arrotondamenti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui arrotondamenti ai 5 centesimi"), h("span", { class: "nota" }, (r.arrotondamenti > 0 ? "+" : "−") + euro(Math.abs(r.arrotondamenti)))) : null,
       h("li", { class: "voce" }, h("span", {}, "Carta"), h("strong", {}, euro(r.incassi.carta))),
       Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
         ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
-      r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Amici (offerto, non fiscale)"), h("strong", {}, euro(r.incassi.amici))) : null,
+      r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Offerto (allora fuori dai contanti)"), h("strong", {}, euro(r.incassi.amici))) : null,
       r.conFattura ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui con fattura (senza scontrino, già dentro contanti e carta)"), h("span", { class: "nota" }, euro(r.conFattura))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),
       r.veloci && r.veloci.quanti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "Incassi veloci senza tavolo: " + r.veloci.quanti + " (carta, fuori dal totale)"), h("span", { class: "nota" }, euro(r.veloci.valore))) : null),
@@ -1607,23 +1614,28 @@ async function foglioCassa() {
   const eventi = await ctx.dati.eventiCassa(), g = giornata.inCorso(eventi), adesso = Date.now();
   const vede = regole.puo(chi, "chiusura");
   const r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r), aperti = giornata.tavoliAperti(eventi);
+  const voci = vede ? vociGiornata(r, k) : null;
+  // Su uno schermo largo le cifre e i tasti stanno affiancati in tre colonne, così non si scorre (vedi .cassa-colonne).
   foglio("Cassa di oggi",
     h("p", {}, g.apertura ? h("strong", {}, "Aperta " + oraGiorno(g.apertura.il) + " da " + (g.apertura.da || "?") + ".") : h("strong", {}, "Non ancora aperta.")),
     g.apertura ? null : h("p", { class: "nota" }, "Per ora la cassa lavora lo stesso. Aprendola si scrive quanto c'è nel cassetto, e alla chiusura i contanti si possono controllare."),
     g.ultima && g.ultima.automatica && !g.apertura ? h("p", { class: "nota avviso" }, "L'ultima chiusura è stata automatica (" + oraGiorno(g.ultima.il) + "): i contanti non sono stati verificati. Aprendo la cassa conta il cassetto.") : null,
     // Le cifre le vede solo chi può fare la chiusura; gli altri vedono soltanto se la cassa è aperta.
-    vede ? vociGiornata(r, k) : h("p", { class: "nota" }, "Incassi e contanti li vede chi ha il permesso di aprire e chiudere la cassa."),
-    g.movimenti.length && vede ? h("ul", { class: "lista" }, g.movimenti.map((m) => h("li", { class: "riga" }, h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, ora(m.il) + " · " + m.da)))) : null,
+    vede ? null : h("p", { class: "nota" }, "Incassi e contanti li vede chi ha il permesso di aprire e chiudere la cassa."),
     aperti.length ? h("p", { class: "nota" }, "Tavoli ancora aperti: " + aperti.join(", ") + ". La giornata si chiude quando sono tutti incassati o annullati.") : null,
     r.incassiAnnullati.quanti && vede ? h("p", { class: "nota avviso" }, "Incassi annullati oggi: " + r.incassiAnnullati.quanti + " (" + euro(r.incassiAnnullati.valore) + ").") : null,
-    h("div", { class: "azioni colonna" },
+    h("div", { class: "cassa-colonne" + (vede ? "" : " sola") },
+      vede ? h("div", {}, voci[0]) : null,
+      vede ? h("div", {}, voci[1], voci[2],
+        g.movimenti.length ? h("ul", { class: "lista" }, g.movimenti.map((m) => h("li", { class: "riga" }, h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, ora(m.il) + " · " + m.da)))) : null) : null,
+     h("div", { class: "azioni colonna" },
       vede ? h("button", { type: "button", onclick: foglioChiHaFatto }, "👥 Chi ha fatto cosa") : null,
       vede && r.conti ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
       fiscale.acceso(ctx.ristorante) && r.conti ? h("button", { type: "button", onclick: foglioScontriniDiOggi }, "🧾 Scontrini di oggi") : null,
       fiscale.acceso(ctx.ristorante) && vede ? h("button", { type: "button", onclick: () => chiusuraFiscale() }, "🧾 Chiusura fiscale del registratore") : null,
       g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
       h("button", { type: "button", onclick: movimentoCassetto }, "↕︎ Soldi tolti o messi nel cassetto"),
-      h("button", { type: "button", class: g.inizio && !aperti.length ? "primario" : "", disabled: !g.inizio, onclick: chiudiGiornata }, "🔒 Chiudi la giornata")));
+      h("button", { type: "button", class: g.inizio && !aperti.length ? "primario" : "", disabled: !g.inizio, onclick: chiudiGiornata }, "🔒 Chiudi la giornata")))).classList.add("largo");
 }
 // Gli incassi di oggi, per annullarne uno fatto per sbaglio. Lo può fare solo il titolare (o chi ci mette il suo codice):
 // il tavolo torna aperto com'era, e nel registro resta chi l'ha annullato, quando e perché.
@@ -1687,7 +1699,7 @@ async function foglioChiHaFatto() {
 
 function apriCassa() {
   conPermesso("chiusura", "Aprire la cassa", (autorizza) => {
-    const fondo = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti nel cassetto" });
+    const fondo = campoSoldi({ placeholder: "0,00", "aria-label": "Contanti nel cassetto" });
     const errore = h("p", { class: "errore", role: "alert" });
     foglio("Apri la cassa",
       h("p", { class: "nota" }, "Conta i contanti che ci sono adesso nel cassetto e scrivili: è da qui che a fine serata si controlla se i conti tornano."),
@@ -1701,7 +1713,7 @@ function apriCassa() {
 function movimentoCassetto() {
   conPermesso("chiusura", "Togliere o mettere soldi nel cassetto", (autorizza) => {
     let verso = "prelievo", motivo = "";
-    const quanto = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Importo" });
+    const quanto = campoSoldi({ placeholder: "0,00", "aria-label": "Importo" });
     const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo", maxlength: "80" });
     const errore = h("p", { class: "errore", role: "alert" });
     const corpo = h("div", {});
@@ -1724,7 +1736,7 @@ function chiudiGiornata() {
       h("p", { class: "nota" }, "La giornata si chiude quando sono tutti incassati o annullati. Se serve, la chiusura si fa domani."));
     const g = giornata.inCorso(eventi), adesso = Date.now(), r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r);
     const senzaScontrino = fiscale.senzaScontrino(giornata.incassati(eventi, g.da, adesso), ctx.ristorante, await codaFiscale(true));
-    const contati = h("input", { type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Contanti contati" });
+    const contati = campoSoldi({ placeholder: "0,00", "aria-label": "Contanti contati" });
     const esito = h("p", { class: "somma-incasso" }), errore = h("p", { class: "errore", role: "alert" });
     const confronta = () => {
       const n = Number(String(contati.value).trim().replace(",", "."));

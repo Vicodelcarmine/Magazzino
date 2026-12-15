@@ -61,7 +61,7 @@ export async function pagina(ctx, ridisegna) {
   };
   return h("section", {},
     h("div", { class: "testata" }, h("h2", {}, "Incasso al cruscotto")),
-    h("p", { class: "nota" }, "L'incasso di ogni sera va da solo alla dashboard del menu, al posto del foglio su Drive della cassa di prima. Una sera va fino alle 6 del mattino; parte quando la giornata è chiusa."),
+    h("p", { class: "nota" }, "L'incasso di ogni sera va da solo alla dashboard del menu, al posto del foglio su Drive della cassa di prima. Una sera va fino alle 6 del mattino; parte quando la giornata è chiusa. I conti offerti contano nell'incasso (come contanti) e restano in evidenza."),
     messaggio ? h("p", { class: "nota" }, (/^Non/.test(messaggio) ? "⚠ " : "✓ ") + messaggio) : null,
     h("div", { class: "scheda" },
       h("h3", {}, "Collegamento"),
@@ -77,6 +77,7 @@ export async function pagina(ctx, ridisegna) {
     h("h3", {}, "Le ultime sere della cassa nuova"),
     sere.length ? h("ul", { class: "lista" }, sere.map((s) => h("li", { class: "riga" },
       h("strong", {}, giorno(s.sera)), h("span", { class: "numero" }, euro(s.incasso)),
-      h("span", { class: "nota" }, s.conti + (s.conti === 1 ? " conto · " : " conti · ") + s.coperti + " coperti"), bollo(s))))
+      h("span", { class: "nota" }, s.conti + (s.conti === 1 ? " conto · " : " conti · ") + s.coperti + " coperti"),
+      s.dettaglio.offerto > 0 ? h("span", { class: "bollo offerto" }, "🤝 di cui offerto " + euro(s.dettaglio.offerto)) : null, bollo(s))))
       : vuoto("La cassa nuova non ha ancora incassi."));
 }

@@ -794,3 +794,20 @@ h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: upper
 .fattura-numeri label span { display: block; font-size: .82rem; opacity: .8; margin-bottom: .15rem; }
 .fattura-numeri .larga { grid-column: span 2; }
 @media (max-width: 699px) { .fattura-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- Cassa: le finestre sono riquadri al CENTRO dello schermo (chiesto dal titolare il 15/12/2026), non fogli
+   che salgono dal basso: si vede tutto senza scorrere. Solo nella cassa (body.pos); il pagamento resta a tutto schermo. ---------- */
+body.pos .velo:not(.pieno) { align-items: center; padding: 12px; }
+body.pos .velo:not(.pieno) .foglio { max-width: 40rem; max-height: calc(100vh - 24px); padding-bottom: 1rem;
+  border-bottom: 2px solid var(--bordo-tasto); border-radius: var(--raggio); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
+body.pos .velo.largo .foglio { max-width: 68rem; }
+.cassa-colonne { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.cassa-colonne .voci { margin: 0 0 .8rem; }
+.cassa-colonne .azioni.colonna { margin: 0; }
+@media (min-width: 56rem) {
+  .cassa-colonne { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .cassa-colonne.sola { grid-template-columns: minmax(0, 24rem); justify-content: center; }
+}
+/* L'offerto dal titolare: dentro i contanti, ma in evidenza. */
+.voce.offerto, .voce.offerto strong { color: var(--giallo); }
+.bollo.offerto { background: #3a2f0c; border-color: var(--giallo); color: var(--giallo); }

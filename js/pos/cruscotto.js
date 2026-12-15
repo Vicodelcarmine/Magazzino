@@ -5,9 +5,12 @@
 // chiuso, e fino alle 6 del mattino (ora di Roma) vale ancora la sera prima. È la stessa regola del cruscotto.
 // Non dipende dalla chiusura di giornata: se una chiusura salta o ne capitano due, le sere restano giuste.
 //
-// Cosa si manda (vedi MENU/erp-collegamento/LEGGIMI.md): incasso = soldi presi davvero, contanti più carta.
-// I conti offerti («amici») e i pasti del personale NON sono incasso; gli incassi veloci senza tavolo nemmeno
-// (stanno fuori dal totale anche nella chiusura). Gli articoli sono a prezzo pieno, gli sconti stanno a parte.
+// Cosa si manda (vedi MENU/erp-collegamento/LEGGIMI.md): incasso = contanti più carta.
+// I conti OFFERTI («amici») sono incasso in contanti (deciso dal titolare il 15/12/2026: li paga lui): stanno
+// dentro incasso e contanti, e in più sono scritti a parte (dettaglio.offerto, e pagamenti.amici come prima) per
+// poterli vedere. Vale per tutte le sere che si ricalcolano, quindi anche all'indietro.
+// I pasti del personale NON sono incasso; gli incassi veloci senza tavolo nemmeno (stanno fuori dal totale anche
+// nella chiusura). Gli articoli sono a prezzo pieno, gli sconti stanno a parte.
 import * as regole from "./regole.js";
 
 const soldi = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -43,18 +46,16 @@ export function sere(eventi, adesso) {
     const i = c.incasso || {};
     if (regole.soloPersonale(i.pagamenti)) return;
     const s = di(seraDi(c.chiuso_il));
-    let presi = 0, veri = false;
+    let presi = 0;
     (Array.isArray(i.pagamenti) ? i.pagamenti : []).forEach((p) => {
       if (!p || p.modo === regole.MODO_PERSONALE) return;
       const quanto = regole.incassato(p);
-      if (p.modo === "amici") { s.amici = soldi(s.amici + quanto); return; }
-      veri = true;
+      if (p.modo === "amici") s.amici = soldi(s.amici + quanto);
       presi = soldi(presi + quanto);
       if (p.modo === "carta") s.carte = soldi(s.carte + quanto); else s.contanti = soldi(s.contanti + quanto);
     });
     s.ultimo = Math.max(s.ultimo, tempo(c.chiuso_il));
     s.omaggi = soldi(s.omaggi + (Number(i.omaggi) || 0));
-    // i piatti si contano anche su un conto offerto: sono usciti dalla cucina
     (c.righe || []).forEach((r) => {
       const n = regole.paganti(r);
       if (!(n > 0)) return;
@@ -68,7 +69,6 @@ export function sere(eventi, adesso) {
       metti((r.nome_intero || r.nome) + (r.baby ? " baby" : ""), r.prezzo);
       (r.aggiunte || []).forEach((a) => metti("+ " + (a.nome_intero || a.nome), a.prezzo));
     });
-    if (!veri) return;   // tutto offerto: niente incasso, niente conto, niente coperti
     s.incasso = soldi(s.incasso + presi);
     s.conti += 1;
     s.coperti += Math.max(0, Math.round(Number(i.coperti) || 0));
@@ -82,6 +82,8 @@ export function sere(eventi, adesso) {
     pronta: s.sera < oggi || chiusure.some((t) => t >= s.ultimo),
     dettaglio: {
       fonte: "cassa-nuova", sconti: s.sconti, abbuono: 0, coperto: s.coperto, omaggi: s.omaggi,
+      // offerto = la parte dell'incasso offerta dal titolare: è GIÀ dentro incasso e dentro contanti
+      offerto: s.amici,
       pagamenti: { contanti: s.contanti, carte: s.carte, amici: s.amici },
       articoli: Array.from(s.articoli.values()).sort((a, b) => b.euro - a.euro || a.nome.localeCompare(b.nome, "it")),
     },
@@ -90,9 +92,13 @@ export function sere(eventi, adesso) {
 
 // Le sere da proporre all'archivio adesso: pronte, degli ultimi 7 giorni, non prima della partenza (dal, se si sa).
 // Rimandare una sera non fa danni: l'archivio salta quelle già mandate uguali, e il cruscotto tiene l'ultima.
+// E in più, sempre, le sere dal 7/12/2026 (RICONTA_DAL) in cui c'è un offerto: prima l'offerto non era incasso, e
+// il titolare ha voluto che lo diventasse anche all'indietro. Sono poche, e una volta rimandate l'archivio le salta.
+export const RICONTA_DAL = "2026-12-07";
 export function daMandare(eventi, adesso, dal) {
   const limite = seraPrima(seraDi(adesso), 7);
-  return sere(eventi, adesso).filter((s) => s.pronta && s.sera >= limite && (!dal || s.sera >= dal));
+  const sua = (s) => s.sera >= limite || (s.sera >= RICONTA_DAL && s.dettaglio.offerto > 0);
+  return sere(eventi, adesso).filter((s) => s.pronta && sua(s) && (!dal || s.sera >= dal));
 }
 
 // Cosa ha risposto l'archivio, in una frase.
