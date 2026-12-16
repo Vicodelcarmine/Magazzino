@@ -148,7 +148,7 @@ export const numeroUsato = (eventi, numero) => (eventi || []).some((e) => e.tipo
 const latino = (s) => String(s == null ? "" : s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/€/g, "EUR").replace(/[^ -~ -ÿ]/g, "?");
 const x = (s) => latino(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const riga = (rientro, nome, valore) => (valore === "" || valore == null ? "" : rientro + "<" + nome + ">" + x(valore) + "</" + nome + ">\n");
-const MODALITA = { contanti: "MP01", carta: "MP08" };
+const MODALITA = { contanti: "MP01", carta: "MP08", thefork: "MP08" };
 
 // Il file della fattura. Prezzi IVA compresa al 10%: l'imponibile è il totale diviso 1,1 e l'imposta è il resto,
 // così imponibile + imposta fanno esattamente quello che il cliente ha pagato.

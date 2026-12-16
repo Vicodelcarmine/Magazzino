@@ -38,7 +38,7 @@ export function seraPrima(sera, giorni) {
 export function sere(eventi, adesso) {
   const per = new Map();
   const di = (s) => {
-    if (!per.has(s)) per.set(s, { sera: s, incasso: 0, coperti: 0, conti: 0, ultimo: 0, contanti: 0, carte: 0, amici: 0, sconti: 0, omaggi: 0, coperto: 0, articoli: new Map() });
+    if (!per.has(s)) per.set(s, { sera: s, incasso: 0, coperti: 0, conti: 0, ultimo: 0, contanti: 0, carte: 0, thefork: 0, amici: 0, sconti: 0, omaggi: 0, coperto: 0, articoli: new Map() });
     return per.get(s);
   };
   regole.conti(eventi).forEach((c) => {
@@ -52,7 +52,9 @@ export function sere(eventi, adesso) {
       const quanto = regole.incassato(p);
       if (p.modo === "amici") s.amici = soldi(s.amici + quanto);
       presi = soldi(presi + quanto);
-      if (p.modo === "carta") s.carte = soldi(s.carte + quanto); else s.contanti = soldi(s.contanti + quanto);
+      // TheFork Pay sta fra le carte (contanti + carte = incasso, sempre) e in più si scrive a parte quanta parte è
+      if (p.modo === "thefork") s.thefork = soldi(s.thefork + quanto);
+      if (p.modo === "carta" || p.modo === "thefork") s.carte = soldi(s.carte + quanto); else s.contanti = soldi(s.contanti + quanto);
     });
     s.ultimo = Math.max(s.ultimo, tempo(c.chiuso_il));
     s.omaggi = soldi(s.omaggi + (Number(i.omaggi) || 0));
@@ -84,7 +86,7 @@ export function sere(eventi, adesso) {
       fonte: "cassa-nuova", sconti: s.sconti, abbuono: 0, coperto: s.coperto, omaggi: s.omaggi,
       // offerto = la parte dell'incasso offerta dal titolare: è GIÀ dentro incasso e dentro contanti
       offerto: s.amici,
-      pagamenti: { contanti: s.contanti, carte: s.carte, amici: s.amici },
+      pagamenti: Object.assign({ contanti: s.contanti, carte: s.carte, amici: s.amici }, s.thefork ? { thefork: s.thefork } : {}),
       articoli: Array.from(s.articoli.values()).sort((a, b) => b.euro - a.euro || a.nome.localeCompare(b.nome, "it")),
     },
   }));

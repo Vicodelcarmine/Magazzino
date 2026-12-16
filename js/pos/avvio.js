@@ -978,6 +978,7 @@ function disegnaIncasso(c0, autorizza, opz) {
     if (lettori.length) lettori.forEach((l) => modi.push(riquadro(S.modo === "carta" && S.lettore && S.lettore.id === l.id, () => { S.modo = "carta"; S.lettore = l; ridisegna(); },
       "💳", lettori.length > 1 ? l.nome : "Carta", regoleLettori.automatico(l) ? "arriva da solo" : "importo a mano")));
     else modi.push(riquadro(S.modo === "carta", () => { S.modo = "carta"; ridisegna(); }, "💳", "Carta"));
+    modi.push(riquadro(S.modo === "thefork", () => { S.modo = "thefork"; ridisegna(); }, "🍴", "TheFork Pay", "già pagato nell'app"));
     modi.push(riquadro(S.modo === "amici", () => { S.modo = "amici"; ridisegna(); }, "🤝", "Offerto", "niente scontrino", "offerto"));
     modi.push(riquadro(S.modo === "personale", () => { S.modo = "personale"; ridisegna(); }, "🍽️", "Personale", "non si incassa", "offerto"));
     const tagli = contanti > 0 ? TAGLI.filter((v) => v > contanti - 0.004).slice(0, 4) : [];
@@ -990,13 +991,14 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("div", { class: "dose" }, spia(S.ricevuti != null && Math.abs(S.ricevuti - contanti) < 0.005, "Giusti", () => { S.ricevuti = contanti; altro.value = ""; ridisegna(); }),
           tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); })), altro),
         resto ? h("p", { class: "resto" + (S.ricevuti >= contanti - 0.004 ? "" : " manca") }, resto) : null) : null,
+      S.modo === "thefork" ? h("p", { class: "nota" }, "TheFork Pay: controlla prima che il pagamento risulti su TheFork. Non passa dal lettore e non conta nei contanti del cassetto; lo scontrino si fa, come pagamento elettronico.") : null,
       S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: conta nei contanti del cassetto e nell'incasso della giornata (resta in evidenza come offerto). Non va sullo scontrino.") : null,
       // Chi vuole la fattura (fatta a parte) non deve avere anche lo scontrino: si accende PRIMA di incassare.
       S.modo === "personale" ? h("p", { class: "nota" }, "Pasto del personale: scarica il magazzino, ma non è un incasso. Niente scontrino, e nella chiusura di giornata non compare.") : null,
       regole.NON_FISCALI.indexOf(S.modo) >= 0 ? null : h("div", { class: "paga-fattura" },
         h("button", { type: "button", class: "spia fattura" + (S.fattura ? " accesa" : ""), "aria-pressed": S.fattura ? "true" : "false", onclick: () => { S.fattura = !S.fattura; ridisegna(); } },
           (S.fattura ? "✓ " : "") + "📄 Con fattura: niente scontrino"),
-        S.fattura ? h("p", { class: "nota" }, "Questo pagamento resta " + (S.modo === "carta" ? "sulla carta" : S.modo === "contanti" ? "nei contanti" : "nel suo modo") + ", ma lo scontrino non parte. Esce un promemoria in 2 copie sulla stampante dei preconti. Il file della fattura lo trovi nel magazzino, pagina «Fatture ai clienti».") : null,
+        S.fattura ? h("p", { class: "nota" }, "Questo pagamento resta " + (S.modo === "carta" ? "sulla carta" : S.modo === "contanti" ? "nei contanti" : S.modo === "thefork" ? "su TheFork Pay" : "nel suo modo") + ", ma lo scontrino non parte. Esce un promemoria in 2 copie sulla stampante dei preconti. Il file della fattura lo trovi nel magazzino, pagina «Fatture ai clienti».") : null,
         S.fattura ? rigaCliente() : null)];
   }
   const somma = h("p", { class: "somma-incasso" }), tasto = h("button", { type: "button", class: "primario grande" }), sbaglio = h("p", { class: "errore", role: "alert" });
@@ -1594,8 +1596,9 @@ function vociGiornata(r, k) {
       h("li", { class: "voce" }, h("span", {}, "Carta"), h("strong", {}, euro(r.incassi.carta))),
       Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
         ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
+      r.incassi.thefork ? h("li", { class: "voce" }, h("span", {}, "TheFork Pay"), h("strong", {}, euro(r.incassi.thefork))) : null,
       r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Offerto (allora fuori dai contanti)"), h("strong", {}, euro(r.incassi.amici))) : null,
-      r.conFattura ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui con fattura (senza scontrino, già dentro contanti e carta)"), h("span", { class: "nota" }, euro(r.conFattura))) : null,
+      r.conFattura ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui con fattura (senza scontrino, già dentro le voci qui sopra)"), h("span", { class: "nota" }, euro(r.conFattura))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),
       r.veloci && r.veloci.quanti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "Incassi veloci senza tavolo: " + r.veloci.quanti + " (carta, fuori dal totale)"), h("span", { class: "nota" }, euro(r.veloci.valore))) : null),
     h("ul", { class: "voci" },

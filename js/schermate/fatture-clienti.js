@@ -120,7 +120,7 @@ export async function pagina(ctx, ridisegna) {
     };
     return h("div", { class: "scheda fattura-scheda" },
       h("h3", {}, "Fattura · tavolo " + f.tavolo + " · " + euro(f.importo)),
-      h("p", { class: "nota" }, quando(f.il) + " · pagato " + f.pagamenti.map((p) => (p.modo === "carta" ? "con carta " : "in contanti ") + euro(p.importo)).join(" + ")
+      h("p", { class: "nota" }, quando(f.il) + " · pagato " + f.pagamenti.map((p) => (p.modo === "carta" ? "con carta " : p.modo === "thefork" ? "con TheFork Pay " : "in contanti ") + euro(p.importo)).join(" + ")
         + (f.aperto ? " · ATTENZIONE: il tavolo è ancora aperto, l'importo può crescere" : "")),
       h("h4", {}, "A chi va"),
       noti.length ? [cerca, trovati] : null,

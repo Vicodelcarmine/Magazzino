@@ -43,7 +43,7 @@ export function riepilogo(eventi, da, a) {
   const dentro = (v) => { const t = tempo(v); return t > da && t <= a; };
   // «Offerto» (modo «amici»): deciso dal titolare il 15/12/2026, i soldi li mette lui. Quindi sta DENTRO i contanti
   // (e nei contanti che devono esserci nel cassetto) e dentro l'incasso; «offerto» dice quanta parte è, per vederla.
-  const out = { incassi: { contanti: 0, carta: 0 }, offerto: 0, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0, conFattura: 0,
+  const out = { incassi: { contanti: 0, carta: 0, thefork: 0 }, offerto: 0, perLettore: {}, totale: 0, conti: 0, coperti: 0, sconti: 0, omaggi: 0, nonFiscale: 0, arrotondamenti: 0, conFattura: 0,
     annullati: { quanti: 0, valore: 0 }, tolte: { quante: 0, valore: 0 }, incassiAnnullati: { quanti: 0, valore: 0 },
     // incassi veloci senza tavolo: si contano a parte e NON entrano nel totale (il conto di quei soldi si fa altrove)
     veloci: { quanti: 0, valore: 0, perLettore: {} } };

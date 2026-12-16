@@ -57,7 +57,8 @@ function insieme(righe) {
 }
 function conPagamenti(out, lista, opz) {
   const somma = (modo) => lista.filter((p) => p.modo === modo).reduce((s, p) => s + centesimi(regole.incassato(p)), 0);
-  const contanti = somma("contanti"), carta = somma("carta");
+  // Per il registratore TheFork Pay è un pagamento elettronico come la carta (conosce solo contanti ed elettronico).
+  const contanti = somma("contanti"), carta = somma("carta") + somma("thefork");
   out.pagamenti = [];
   if (contanti > 0) out.pagamenti.push({ modo: "contanti", importo: euro(contanti) });
   if (carta > 0) out.pagamenti.push({ modo: "carta", importo: euro(carta) });

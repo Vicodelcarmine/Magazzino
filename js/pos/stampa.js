@@ -158,7 +158,7 @@ export function foglioPromemoriaFattura(conto, righe, cifre, ristorante, chi, qu
   out.push({ linea: true });
   out.push({ t: "TOTALE CONTO EUR " + cifra(cifre.totale), n: true });
   out.push({ t: "DA FATTURARE EUR " + cifra(somma), g: true, n: true });
-  lista.forEach((p) => out.push({ t: dueColonne("Pagato: " + (p.modo === "carta" ? "carta" : "contanti"), cifra(p.importo)) }));
+  lista.forEach((p) => out.push({ t: dueColonne("Pagato: " + (p.modo === "carta" ? "carta" : p.modo === "thefork" ? "TheFork Pay" : "contanti"), cifra(p.importo)) }));
   out.push({ linea: true });
   // I dati del cliente già scritti in cassa si stampano; quelli che mancano restano da riempire a penna.
   const k = cliente || {};
