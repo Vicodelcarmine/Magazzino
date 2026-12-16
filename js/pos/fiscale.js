@@ -91,7 +91,7 @@ export function scontrinoDelConto(conto, imp, pagamenti, opz) {
   if (lordo - centesimi(c.sconto) !== centesimi(c.totale)) throw new Error("Le righe dello scontrino non fanno il totale del conto: lo scontrino non parte.");
   const sconto = centesimi(c.sconto) + offerto;
   const out = { righe: righe.concat(omaggi(conto)) };
-  if (sconto > 0) { out.sconto = euro(sconto); out.sconto_nome = offerto && !c.sconto ? (lista.some((p) => p.fattura === true) ? "Con fattura" : "Offerto") : "Sconto"; }
+  if (sconto > 0) { out.sconto = euro(sconto); out.sconto_nome = offerto && !c.sconto ? (lista.some((p) => p.fattura === true) ? "Con fattura" : (lista.some((p) => p.modo === "delivery") ? "Delivery" : "Offerto")) : "Sconto"; }
   // L'arrotondamento dei contanti (col segno): righe − sconto + arrotondamento = pagamenti. Alla romana non serve:
   // lì le righe «Pasto completo» valgono già ciò che è stato incassato.
   const tondo = veri.reduce((s, p) => s + centesimi(p.arrotondamento), 0);

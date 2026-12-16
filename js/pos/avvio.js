@@ -811,6 +811,8 @@ function disegnaIncasso(c0, autorizza, opz) {
     };
     // Offrire un conto è come un omaggio: lo può fare chi ha il permesso degli sconti, o chi ci mette il codice.
     if (S.modo === "amici") return conPermesso("sconti", "Offrire " + euro(p.dati.importo) + " al tavolo " + c.tavolo + " (amici)", (a) => fai(a || autorizza));
+    // Il delivery non fa scontrino e non sta nel cassetto: stesso permesso dell'offerto, o basterebbe per far sparire dei contanti.
+    if (S.modo === "delivery") return conPermesso("sconti", "Segnare " + euro(p.dati.importo) + " del tavolo " + c.tavolo + " come delivery (niente scontrino, niente contanti)", (a) => fai(a || autorizza));
     // Il pasto del personale è come un conto offerto: stesso permesso.
     if (S.modo === "personale") return conPermesso("sconti", "Segnare il tavolo " + c.tavolo + " come pasto del personale (" + euro(p.dati.importo) + " non incassati)", (a) => fai(a || autorizza));
     fai(autorizza);
@@ -957,14 +959,14 @@ function disegnaIncasso(c0, autorizza, opz) {
       h("ul", { class: "lista" },
         fatti.map((x, i) => { const p = x.pagamento, uno = q && q.perUno[i];
           return h("li", { class: "riga fatto" }, h("strong", {}, "✓ " + (regole.MODI[p.modo] || p.modo) + " " + euro(regole.incassato(p))), h("span", { class: "nota" }, regole.cosaInParole(p.cosa) + (p.da ? " · " + p.da : "")),
-            p.fattura === true ? h("span", { class: "esito fattura" }, "📄 con fattura: niente scontrino") : !q ? null : (regole.NON_FISCALI.indexOf(p.modo) >= 0 ? h("span", { class: "esito" }, p.modo === "personale" ? "personale: niente scontrino" : "offerto: niente scontrino") : (perUno && uno ? statoScontrino(q, uno.parte, uno.scontrino) : null))); }),
+            p.fattura === true ? h("span", { class: "esito fattura" }, "📄 con fattura: niente scontrino") : !q ? null : (regole.NON_FISCALI.indexOf(p.modo) >= 0 ? h("span", { class: "esito" }, regole.senzaScontrino(p.modo) + ": niente scontrino") : (perUno && uno ? statoScontrino(q, uno.parte, uno.scontrino) : null))); }),
         Array.from(S.attese.entries()).map((x) => h("li", { class: "riga attesa" }, h("strong", {}, "⏳ Carta " + euro(x[1].importo)), h("span", { class: "nota" }, x[1].lettore + " · " + (regoleLettori.IN_PAROLE[x[1].stato] || x[1].stato)),
           h("span", { class: "nota" }, "Se il cliente ci ripensa, annulla dal lettore (tasto rosso): qui compare «non passata»."))),
         S.falliti.map((f, i) => h("li", { class: "riga male" }, h("strong", {}, "✗ Carta " + euro(f.importo) + " NON passata"), h("span", { class: "nota" }, f.esito || "Il pagamento non è andato a buon fine."),
           h("button", { type: "button", class: "leggero", onclick: () => { S.falliti.splice(i, 1); ridisegna(); } }, "Ho capito")))),
       // Lo scontrino unico del conto (sempre così se il conto non è alla romana): si fa quando è tutto pagato.
       q && !perUno ? h("p", { class: "paga-unico" }, aperto() ? h("span", { class: "nota" }, "🧾 Lo scontrino " + (c.divisione ? "unico " : "") + "parte da solo quando il conto è tutto pagato.")
-        : (q.tuttoOfferto ? h("span", { class: "nota" }, fatti.some((x) => x.pagamento.fattura === true) ? "Con fattura: non si fa scontrino." : "Conto offerto: non si fa scontrino.") : (statoScontrino(q, "", q.unico) || (q.motivoUnico ? h("span", { class: "esito male" }, q.motivoUnico) : null)))) : null);
+        : (q.tuttoOfferto ? h("span", { class: "nota" }, fatti.some((x) => x.pagamento.fattura === true) ? "Con fattura: non si fa scontrino." : "Conto " + regole.senzaScontrino((fatti[0] || { pagamento: {} }).pagamento.modo) + ": non si fa scontrino.") : (statoScontrino(q, "", q.unico) || (q.motivoUnico ? h("span", { class: "esito male" }, q.motivoUnico) : null)))) : null);
   }
   function comePaga() {
     const p = adesso();
@@ -979,19 +981,21 @@ function disegnaIncasso(c0, autorizza, opz) {
       "💳", lettori.length > 1 ? l.nome : "Carta", regoleLettori.automatico(l) ? "arriva da solo" : "importo a mano")));
     else modi.push(riquadro(S.modo === "carta", () => { S.modo = "carta"; ridisegna(); }, "💳", "Carta"));
     modi.push(riquadro(S.modo === "thefork", () => { S.modo = "thefork"; ridisegna(); }, "🍴", "TheFork Pay", "già pagato nell'app"));
+    modi.push(riquadro(S.modo === "delivery", () => { S.modo = "delivery"; ridisegna(); }, "🛵", "Delivery", "niente scontrino", "offerto"));
     modi.push(riquadro(S.modo === "amici", () => { S.modo = "amici"; ridisegna(); }, "🤝", "Offerto", "niente scontrino", "offerto"));
     modi.push(riquadro(S.modo === "personale", () => { S.modo = "personale"; ridisegna(); }, "🍽️", "Personale", "non si incassa", "offerto"));
     const tagli = contanti > 0 ? TAGLI.filter((v) => v > contanti - 0.004).slice(0, 4) : [];
     const resto = S.ricevuti != null && contanti > 0 ? (S.ricevuti >= contanti - 0.004 ? "Resto da dare: " + euro(Math.max(0, S.ricevuti - contanti)) : "Mancano " + euro(contanti - S.ricevuti)) : "";
     return [
-      // fino a cinque modi stanno su una fila sola, anche sul telefono; oltre vanno a capo da soli
-      h("div", Object.assign({ class: "modi" }, modi.length <= 5 ? { style: "grid-template-columns: repeat(" + modi.length + ", minmax(0, 1fr))" } : {}), modi),
+      // fino a cinque modi stanno su una fila sola, anche sul telefono; oltre, su due file pari
+      h("div", Object.assign({ class: "modi" }, { style: "grid-template-columns: repeat(" + (modi.length <= 5 ? modi.length : Math.ceil(modi.length / 2)) + ", minmax(0, 1fr))" }), modi),
       S.modo === "contanti" && contanti > 0 ? h("div", { class: "contanti" },
         h("p", { class: "nota" }, "Quanto ti dà? (facoltativo, per il resto)" + (p.dati.arrotondamento ? " · arrotondato da " + euro(p.dati.importo) : "")),
         h("div", { class: "dose" }, spia(S.ricevuti != null && Math.abs(S.ricevuti - contanti) < 0.005, "Giusti", () => { S.ricevuti = contanti; altro.value = ""; ridisegna(); }),
           tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); })), altro),
         resto ? h("p", { class: "resto" + (S.ricevuti >= contanti - 0.004 ? "" : " manca") }, resto) : null) : null,
       S.modo === "thefork" ? h("p", { class: "nota" }, "TheFork Pay: controlla prima che il pagamento risulti su TheFork. Non passa dal lettore e non conta nei contanti del cassetto; lo scontrino si fa, come pagamento elettronico.") : null,
+      S.modo === "delivery" ? h("p", { class: "nota" }, "Delivery: conta nell'incasso della giornata, ma non nei contanti del cassetto. Non va sullo scontrino.") : null,
       S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: conta nei contanti del cassetto e nell'incasso della giornata (resta in evidenza come offerto). Non va sullo scontrino.") : null,
       // Chi vuole la fattura (fatta a parte) non deve avere anche lo scontrino: si accende PRIMA di incassare.
       S.modo === "personale" ? h("p", { class: "nota" }, "Pasto del personale: scarica il magazzino, ma non è un incasso. Niente scontrino, e nella chiusura di giornata non compare.") : null,
@@ -1241,7 +1245,7 @@ async function foglioScontrino(contoId, detto, subito) {
   const romana = !!c.divisione, perUnoIniziato = q.stato.validi.some((f) => fiscale.parteDi(f));
   foglio("Scontrino · tavolo " + c.tavolo,
     detto ? h("p", { class: "nota" }, "✓ " + detto) : null,
-    q.tuttoOfferto ? h("p", { class: "nota" }, "Conto offerto (amici): non si fa scontrino.") : null,
+    q.tuttoOfferto ? h("p", { class: "nota" }, "Conto " + regole.senzaScontrino((fiscale.pagamentiDi(c)[0] || { pagamento: {} }).pagamento.modo) + ": non si fa scontrino.") : null,
     q.stato.validi.length ? h("ul", { class: "lista" }, q.stato.validi.map((f) => h("li", { class: "riga" },
       h("strong", {}, "✓ Scontrino n. " + fiscale.numero(f)), h("span", { class: "numero" }, euro(f.importo)),
       h("button", { type: "button", class: "leggero", onclick: () => annulla(f) }, "Annulla")))) : null,
@@ -1261,7 +1265,7 @@ async function foglioScontrino(contoId, detto, subito) {
       romana && !q.haUnico ? h("div", { class: "scelte" }, q.perUno.map((x) => {
         const quote = x.pagamento.cosa && x.pagamento.cosa.tipo === "quote" ? (x.pagamento.cosa.quante === 1 ? "1 quota" : x.pagamento.cosa.quante + " quote") : "una parte";
         const testo = h("span", { class: "nome-riga" }, h("strong", {}, "Pasto completo · " + quote), h("span", { class: "nota" }, comePagato(x.pagamento)));
-        if (!x.scontrino) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "offerto: niente scontrino"));
+        if (!x.scontrino) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, regole.senzaScontrino(x.pagamento.modo) + ": niente scontrino"));
         if (x.fatto) return h("div", { class: "riga-scelta pagato" }, testo, h("span", { class: "nota" }, "✓ n. " + fiscale.numero(x.fatto)));
         return h("button", { type: "button", class: "riga-scelta", disabled: x.inCorso, onclick: (ev) => chiedi(ev.currentTarget, x.scontrino, x.parte) }, testo, h("span", { class: "numero" }, "🧾 " + euro(fiscale.totale(x.scontrino))));
       })) : null,
@@ -1339,7 +1343,7 @@ async function foglioScontriniDiOggi() {
     h("p", { class: "nota" }, "Tocca un tavolo per fare, vedere o annullare il suo scontrino."),
     lista.length ? h("div", { class: "scelte" }, lista.map((c) => {
       const q = fiscale.quadro(c, ctx.ristorante, coda);
-      const come = fiscale.primaDellAccensione(c, ctx.ristorante) && !q.stato.validi.length ? "prima dell'accensione: fatto sulla cassa di prima" : q.tuttoOfferto ? "offerto: niente scontrino" : (q.stato.validi.length ? "✓ n. " + q.stato.validi.map((f) => fiscale.numero(f)).join(", ") + (q.completo ? "" : " (ne mancano)") : (q.stato.inCorso.length ? "in corso…" : "manca lo scontrino"));
+      const come = fiscale.primaDellAccensione(c, ctx.ristorante) && !q.stato.validi.length ? "prima dell'accensione: fatto sulla cassa di prima" : q.tuttoOfferto ? regole.senzaScontrino((fiscale.pagamentiDi(c)[0] || { pagamento: {} }).pagamento.modo) + ": niente scontrino" : (q.stato.validi.length ? "✓ n. " + q.stato.validi.map((f) => fiscale.numero(f)).join(", ") + (q.completo ? "" : " (ne mancano)") : (q.stato.inCorso.length ? "in corso…" : "manca lo scontrino"));
       return h("button", { type: "button", class: "riga-scelta", onclick: () => foglioScontrino(c.id) },
         h("span", { class: "nome-riga" }, h("strong", {}, "Tavolo " + c.tavolo + " · alle " + ora(c.chiuso_il)), h("span", { class: "nota" }, come)), h("span", { class: "numero" }, euro(c.incasso.totale)));
     })) : vuoto("Oggi nessun incasso."));
@@ -1597,6 +1601,7 @@ function vociGiornata(r, k) {
       Object.keys(r.perLettore || {}).length > 1 || (Object.keys(r.perLettore || {})[0] || "non indicato") !== "non indicato"
         ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
       r.incassi.thefork ? h("li", { class: "voce" }, h("span", {}, "TheFork Pay"), h("strong", {}, euro(r.incassi.thefork))) : null,
+      r.incassi.delivery ? h("li", { class: "voce" }, h("span", {}, "Delivery"), h("strong", {}, euro(r.incassi.delivery))) : null,
       r.incassi.amici ? h("li", { class: "voce" }, h("span", {}, "Offerto (allora fuori dai contanti)"), h("strong", {}, euro(r.incassi.amici))) : null,
       r.conFattura ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui con fattura (senza scontrino, già dentro le voci qui sopra)"), h("span", { class: "nota" }, euro(r.conFattura))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),

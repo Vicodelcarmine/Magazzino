@@ -14,6 +14,7 @@ function cifre(r, k) {
       voce("Carta", euro(r.incassi.carta)),
       Object.keys(r.perLettore || {}).filter((l) => l !== "non indicato").length ? Object.keys(r.perLettore).sort().map((l) => h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui sul lettore " + l), h("span", { class: "nota" }, euro(r.perLettore[l])))) : null,
       r.incassi.thefork ? voce("TheFork Pay", euro(r.incassi.thefork)) : null,
+      r.incassi.delivery ? voce("Delivery (senza scontrino, fuori dal cassetto)", euro(r.incassi.delivery)) : null,
       r.incassi.amici ? voce("Offerto (allora fuori dai contanti)", euro(r.incassi.amici)) : null,
       r.arrotondamenti ? h("li", { class: "voce" }, h("span", { class: "nota" }, "   di cui arrotondamenti dei contanti"), h("span", { class: "nota" }, (r.arrotondamenti > 0 ? "+" : "−") + euro(Math.abs(r.arrotondamenti)))) : null,
       h("li", { class: "voce totale" }, h("span", {}, "Incasso · " + r.conti + (r.conti === 1 ? " conto" : " conti") + " · " + r.coperti + " coperti"), h("strong", {}, euro(r.totale))),

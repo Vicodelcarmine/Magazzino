@@ -355,14 +355,16 @@ export function conti(eventi) {
 // niente scontrino, e nella chiusura di giornata non compare (né l'importo né il conto).
 // «thefork»: il cliente paga dall'app di TheFork (TheFork Pay). È un incasso vero e va sullo scontrino come pagamento
 // elettronico, ma i soldi non passano né dal cassetto né dal lettore: li versa TheFork. Nella chiusura sta a parte.
-export const MODI = { contanti: "Contanti", carta: "Carta", thefork: "TheFork Pay", amici: "Amici (offerto)", personale: "Pasto del personale" };
+// «delivery»: il conto di una consegna (Glovo, Deliveroo…): i soldi li versa la piattaforma. È incasso, ma come
+// l'offerto non fa scontrino, e a differenza dell'offerto NON sta nei contanti del cassetto.
+export const MODI = { contanti: "Contanti", carta: "Carta", thefork: "TheFork Pay", delivery: "Delivery", amici: "Amici (offerto)", personale: "Pasto del personale" };
 export const MODO_PERSONALE = "personale";
 // Un conto chiuso TUTTO come pasto del personale: resta fuori da incassi, chiusura e prezzi medi di vendita.
 export function soloPersonale(pagamenti) {
   return Array.isArray(pagamenti) && pagamenti.length > 0 && pagamenti.every((p) => p && p.modo === MODO_PERSONALE);
 }
 // I CONTANTI SI ARROTONDANO AI 5 CENTESIMI (come fa la cassa di prima e come vuole il registratore): 1 e 2 scendono,
-// 3 e 4 salgono. Un importo sotto i 5 centesimi sale a 5: zero non si può incassare. Carta, TheFork Pay e «amici» mai.
+// 3 e 4 salgono. Un importo sotto i 5 centesimi sale a 5: zero non si può incassare. Carta, TheFork Pay, delivery e «amici» mai.
 // Nel pagamento «importo» resta ciò che si paga DEL CONTO (così quote, righe e resto del conto non cambiano);
 // «arrotondamento» è la differenza, col segno; i soldi presi davvero sono incassato(p) = importo + arrotondamento.
 export function arrotondaContanti(importo) {
@@ -370,7 +372,9 @@ export function arrotondaContanti(importo) {
   return c <= 0 ? 0 : Math.max(5, Math.round(c / 5) * 5) / 100;
 }
 export const incassato = (p) => soldi((Number(p && p.importo) || 0) + (Number(p && p.arrotondamento) || 0));
-export const NON_FISCALI = ["amici", "personale"];
+export const NON_FISCALI = ["amici", "personale", "delivery"];
+// Come si chiama, in una parola, un pagamento che non fa scontrino.
+export const senzaScontrino = (modo) => (modo === "personale" || modo === "delivery" ? modo : "offerto");
 // Quanto costa un coperto in questo ristorante (0 = non si fa pagare).
 export function prezzoCoperto(ristorante) { const n = Number(ristorante && ristorante.coperto_prezzo); return n > 0 ? soldi(n) : 0; }
 // ----- sconti e omaggi -----
