@@ -695,7 +695,8 @@ function disegnaIncasso(c0, autorizza, opz) {
     S.attese.set(r.id, { importo: Math.round(Number(r.importo) * 100) / 100, quante: d.cosa && d.cosa.tipo === "quote" ? Number(d.cosa.quante) || 0 : 0, lettore: r.lettore || "", stato: r.stato }); });
   let c = c0, codaF = [], impronta = "", uscita = null;
   const libero = campoSoldi({ placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
-  const altro = campoSoldi({ placeholder: "altra cifra", "aria-label": "Soldi ricevuti", class: "corto" });
+  const altro = campoSoldi({ placeholder: "0,00", "aria-label": "Soldi ricevuti dal cliente", class: "corto" });
+  const restoVivo = h("p", { class: "resto", role: "status" });   // si aggiorna mentre si scrive, senza ridisegnare
   const numero = (campo) => { const n = Number(String(campo.value).trim().replace(",", ".")); return String(campo.value).trim() === "" || Number.isNaN(n) ? null : n; };
   libero.addEventListener("input", () => { S.libero = libero.value; piede(); });
   altro.addEventListener("input", () => { S.ricevuti = numero(altro); piede(); });
@@ -788,6 +789,9 @@ function disegnaIncasso(c0, autorizza, opz) {
     // «Con fattura»: il pagamento resta nel suo modo vero (contanti, carta) ma non va sullo scontrino. Un offerto no.
     const conFattura = S.fattura && regole.NON_FISCALI.indexOf(S.modo) < 0;
     if (conFattura) p.dati.fattura = true;
+    // Il resto si legge DOPO aver incassato, quando si apre il cassetto: resta in vista finché non si va avanti.
+    const ricevuti = S.ricevuti, resto = S.modo === "contanti" ? regole.restoDaDare(ricevuti, regole.incassato(p.dati)) : null;
+    S.resto = null;
     const fai = async (chiAutorizza) => {
       S.lavoro = true; ridisegna();
       try {
@@ -801,6 +805,7 @@ function disegnaIncasso(c0, autorizza, opz) {
           await scontrinoDaSolo();
         }
         pulisciScelte();
+        if (resto > 0) S.resto = { da: resto, ricevuti: ricevuti };
       } catch (e) {
         S.errore = sulLettore ? (e && e.tipo === "rete" ? "Senza rete l'importo non può arrivare al lettore. " : ((e && e.message) || "Non partito") + ". ") + "Puoi digitarlo sul lettore e scegliere un lettore «a mano»."
           : (e && e.message) || "Non salvato.";
@@ -985,15 +990,15 @@ function disegnaIncasso(c0, autorizza, opz) {
     modi.push(riquadro(S.modo === "amici", () => { S.modo = "amici"; ridisegna(); }, "🤝", "Offerto", "niente scontrino", "offerto"));
     modi.push(riquadro(S.modo === "personale", () => { S.modo = "personale"; ridisegna(); }, "🍽️", "Personale", "non si incassa", "offerto"));
     const tagli = contanti > 0 ? TAGLI.filter((v) => v > contanti - 0.004).slice(0, 4) : [];
-    const resto = S.ricevuti != null && contanti > 0 ? (S.ricevuti >= contanti - 0.004 ? "Resto da dare: " + euro(Math.max(0, S.ricevuti - contanti)) : "Mancano " + euro(contanti - S.ricevuti)) : "";
     return [
       // fino a cinque modi stanno su una fila sola, anche sul telefono; oltre, su due file pari
       h("div", Object.assign({ class: "modi" }, { style: "grid-template-columns: repeat(" + (modi.length <= 5 ? modi.length : Math.ceil(modi.length / 2)) + ", minmax(0, 1fr))" }), modi),
       S.modo === "contanti" && contanti > 0 ? h("div", { class: "contanti" },
-        h("p", { class: "nota" }, "Quanto ti dà? (facoltativo, per il resto)" + (p.dati.arrotondamento ? " · arrotondato da " + euro(p.dati.importo) : "")),
+        h("label", { class: "ricevuti" }, h("span", {}, h("strong", {}, "Soldi ricevuti"), h("span", { class: "nota" }, "facoltativo: serve per sapere il resto")), altro),
         h("div", { class: "dose" }, spia(S.ricevuti != null && Math.abs(S.ricevuti - contanti) < 0.005, "Giusti", () => { S.ricevuti = contanti; altro.value = ""; ridisegna(); }),
-          tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); })), altro),
-        resto ? h("p", { class: "resto" + (S.ricevuti >= contanti - 0.004 ? "" : " manca") }, resto) : null) : null,
+          tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); }))),
+        restoVivo,
+        p.dati.arrotondamento ? h("p", { class: "nota" }, "Contanti arrotondati ai 5 centesimi, da " + euro(p.dati.importo) + ".") : null) : null,
       S.modo === "thefork" ? h("p", { class: "nota" }, "TheFork Pay: controlla prima che il pagamento risulti su TheFork. Non passa dal lettore e non conta nei contanti del cassetto; lo scontrino si fa, come pagamento elettronico.") : null,
       S.modo === "delivery" ? h("p", { class: "nota" }, "Delivery: conta nell'incasso della giornata, ma non nei contanti del cassetto. Non va sullo scontrino.") : null,
       S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: conta nei contanti del cassetto e nell'incasso della giornata (resta in evidenza come offerto). Non va sullo scontrino.") : null,
@@ -1021,8 +1026,12 @@ function disegnaIncasso(c0, autorizza, opz) {
     tasto.disabled = S.lavoro || !S.modo || !p;
     tasto.textContent = S.lavoro ? "Un momento…" : (!p ? "Scegli cosa pagano" : (!S.modo ? "Scegli come pagano" : (sulLettore ? "Manda " + euro(p.dati.importo) + " al lettore" : (S.modo === "personale" ? "Segna come pasto del personale" : "Incassa " + euro(presi)) + (p.chiude && !S.attese.size ? " e libera il tavolo" : "")) + (S.fattura && regole.NON_FISCALI.indexOf(S.modo) < 0 ? " · con fattura" : "")));
     const r = fondo.querySelector(".resto-piede");
-    if (r) r.textContent = S.modo === "contanti" && S.ricevuti != null && p ? (S.ricevuti >= presi - 0.004 ? "Resto " + euro(Math.max(0, S.ricevuti - presi)) : "Mancano " + euro(presi - S.ricevuti)) : "";
+    const resto = S.modo === "contanti" && p ? regole.restoDaDare(S.ricevuti, presi) : null;
+    if (r) r.textContent = resto == null ? "" : resto < 0 ? "Mancano " + euro(-resto) : "Resto " + euro(resto);
+    restoVivo.textContent = resto == null ? "" : resto < 0 ? "Mancano " + euro(-resto) : "Resto da dare: " + euro(resto);
+    restoVivo.className = "resto" + (resto < 0 ? " manca" : "");
   }
+  const rigaResto = () => (S.resto ? h("p", { class: "resto-da-dare", role: "status" }, h("span", {}, "Resto da dare", h("span", { class: "nota" }, "ricevuti " + euro(S.resto.ricevuti))), h("strong", {}, euro(S.resto.da))) : null);
   function ridisegna() {
     if (foglioAperto !== mio) return;
     const k = cifre(c), aRighe = aperto() && regole.puoPagareARighe(c);
@@ -1048,16 +1057,18 @@ function disegnaIncasso(c0, autorizza, opz) {
       // Il tavolo è chiuso: resta in vista ciò che è stato pagato e a che punto sono gli scontrini.
       metti(corpo, h("div", { class: "paga-finito" },
         h("p", { class: "tutto-pagato" }, "✓ Tutto pagato", h("span", {}, euro(k.totale))),
+        rigaResto(),
         S.errore ? h("p", { class: "errore", role: "alert" }, S.errore) : null,
         pagamentiFatti(),
         scontriniAPosto ? null : h("p", { class: "nota" }, "Il tavolo è chiuso: puoi tornare in sala anche adesso. Lo scontrino che manca lo ritrovi in sala, in alto.")));
       metti(fondo, h("button", { type: "button", class: "primario grande", onclick: esci }, "Torna in sala"));
-      // Tutto a posto: si torna in sala da soli.
-      if (scontriniAPosto && !S.errore && !S.attese.size && !S.falliti.length && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
+      // Tutto a posto: si torna in sala da soli. Se c'è un resto da dare no: deve restare scritto finché serve.
+      if (scontriniAPosto && !S.resto && !S.errore && !S.attese.size && !S.falliti.length && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
       return;
     }
     metti(corpo, 
       S.detto ? h("p", { class: "nota detto" }, "✓ " + S.detto) : null,
+      rigaResto(),
       regole.turnoDaChiamare(c) ? h("p", { class: "nota avviso" }, "Attenzione: questo tavolo ha ancora la " + regole.NOME_TURNO[regole.turnoDaChiamare(c)] + " da far partire.") : null,
       !(resta() > 0) ? [h("p", { class: "nota" }, "Su questo conto non resta niente da pagare."), pagamentiFatti()] : [
         h("div", { class: "dose paga-schede" }, spia(S.scheda === "tutto", c.pagato ? "Tutto il resto" : "Tutto insieme", () => { S.scheda = "tutto"; ridisegna(); }),

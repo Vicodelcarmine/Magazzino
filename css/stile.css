@@ -733,7 +733,15 @@ h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: upper
 .modo.scelto .nota { color: inherit; }
 .contanti { margin-top: .6rem; }
 .contanti .spia { min-height: 2.8rem; min-width: 4rem; font-weight: 700; }
-.contanti input.corto { max-width: 8rem; }
+.contanti .ricevuti { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin: 0 0 .5rem; }
+.contanti .ricevuti > span { display: grid; }
+.contanti input.corto { max-width: 9rem; min-height: 3rem; font-size: 1.4rem; font-weight: 800; text-align: right; }
+.contanti .resto:empty { display: none; }
+/* il resto, dopo aver incassato: grande, finché non si va avanti */
+.resto-da-dare { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 .9rem; padding: .8rem 1rem; border: 2px solid var(--giallo); border-radius: 12px; background: #3a2f0c; color: var(--giallo); font-size: 1.3rem; font-weight: 800; }
+.resto-da-dare > span { display: grid; }
+.resto-da-dare .nota { font-weight: 400; }
+.resto-da-dare strong { font-size: 2.2rem; white-space: nowrap; }
 .contanti .resto { margin: .5rem 0 0; font-size: 1.5rem; font-weight: 800; color: #2ecc71; }
 .contanti .resto.manca { color: #ff5a4f; }
 .paga-scontrino { margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--bordo); }

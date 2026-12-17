@@ -371,6 +371,12 @@ export function arrotondaContanti(importo) {
   const c = Math.round((Number(importo) || 0) * 100);
   return c <= 0 ? 0 : Math.max(5, Math.round(c / 5) * 5) / 100;
 }
+// Il resto da dare: soldi ricevuti meno soldi da incassare (già arrotondati). Negativo = mancano soldi.
+// null = chi incassa non ha scritto quanto ha ricevuto (è facoltativo).
+export function restoDaDare(ricevuti, daIncassare) {
+  if (ricevuti == null || ricevuti === "" || Number.isNaN(Number(ricevuti))) return null;
+  return soldi(Number(ricevuti) - (Number(daIncassare) || 0));
+}
 export const incassato = (p) => soldi((Number(p && p.importo) || 0) + (Number(p && p.arrotondamento) || 0));
 export const NON_FISCALI = ["amici", "personale", "delivery"];
 // Come si chiama, in una parola, un pagamento che non fa scontrino.
