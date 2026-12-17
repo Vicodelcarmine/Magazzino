@@ -695,11 +695,13 @@ function disegnaIncasso(c0, autorizza, opz) {
     S.attese.set(r.id, { importo: Math.round(Number(r.importo) * 100) / 100, quante: d.cosa && d.cosa.tipo === "quote" ? Number(d.cosa.quante) || 0 : 0, lettore: r.lettore || "", stato: r.stato }); });
   let c = c0, codaF = [], impronta = "", uscita = null;
   const libero = campoSoldi({ placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
-  const altro = campoSoldi({ placeholder: "0,00", "aria-label": "Soldi ricevuti dal cliente", class: "corto" });
+  const altro = campoSoldi({ placeholder: "0,00", "aria-label": "Soldi ricevuti dal cliente", class: "corto", enterkeyhint: "done" });
   const restoVivo = h("p", { class: "resto", role: "status" });   // si aggiorna mentre si scrive, senza ridisegnare
   const numero = (campo) => { const n = Number(String(campo.value).trim().replace(",", ".")); return String(campo.value).trim() === "" || Number.isNaN(n) ? null : n; };
   libero.addEventListener("input", () => { S.libero = libero.value; piede(); });
   altro.addEventListener("input", () => { S.ricevuti = numero(altro); piede(); });
+  // Invio chiude solo la tastiera: l'incasso si fa sempre e soltanto col suo tasto.
+  altro.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); altro.blur(); } });
 
   // replaceChildren scriverebbe «null» e non apre gli elenchi: qui si tolgono i vuoti e si aprono.
   const metti = (nodo, ...figli) => nodo.replaceChildren(...figli.flat(Infinity).filter((x) => x != null && x !== false));
@@ -981,7 +983,11 @@ function disegnaIncasso(c0, autorizza, opz) {
     const modi = [];
     const riquadro = (acceso, alTocco, disegno, nome, sotto, classe) => h("button", { type: "button", class: "modo" + (classe ? " " + classe : "") + (acceso ? " scelto" : ""), "aria-pressed": acceso ? "true" : "false", onclick: alTocco },
       h("span", { class: "disegno", "aria-hidden": "true" }, disegno), h("strong", {}, nome), sotto ? h("span", { class: "nota" }, sotto) : null);
-    modi.push(riquadro(S.modo === "contanti", () => { S.modo = "contanti"; ridisegna(); }, "💶", "Contanti"));
+    modi.push(riquadro(S.modo === "contanti", () => {
+      S.modo = "contanti"; ridisegna();
+      // La casella dei soldi ricevuti è già pronta per scrivere. Va fatto qui, dentro il tocco: altrimenti l'iPad non apre la tastiera.
+      if (corpo.contains(altro)) altro.focus();
+    }, "💶", "Contanti"));
     if (lettori.length) lettori.forEach((l) => modi.push(riquadro(S.modo === "carta" && S.lettore && S.lettore.id === l.id, () => { S.modo = "carta"; S.lettore = l; ridisegna(); },
       "💳", lettori.length > 1 ? l.nome : "Carta", regoleLettori.automatico(l) ? "arriva da solo" : "importo a mano")));
     else modi.push(riquadro(S.modo === "carta", () => { S.modo = "carta"; ridisegna(); }, "💳", "Carta"));
@@ -1118,7 +1124,12 @@ function disegnaIncasso(c0, autorizza, opz) {
     } catch (e) { /* un giro a vuoto: si riprova */ } finally { occupato = false; }
     // Si ridisegna solo se qualcosa è cambiato: altrimenti chi sta scrivendo un importo perderebbe il cursore.
     const ora2 = JSON.stringify([c.stato, c.pagamenti.length, Array.from(S.attese.entries()), S.falliti.length, codaF.filter((f) => f.conto_id === contoId).map((f) => f.id + f.stato)]);
-    if (ora2 !== impronta) { impronta = ora2; ridisegna(); }
+    if (ora2 !== impronta) {
+      impronta = ora2;
+      const scriveva = document.activeElement === altro;
+      ridisegna();
+      if (scriveva && corpo.contains(altro)) altro.focus();   // chi stava scrivendo i soldi ricevuti continua da lì
+    }
   }
   ridisegna();
   const orologio = setInterval(giro, 1500);
