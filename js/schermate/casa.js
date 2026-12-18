@@ -27,7 +27,7 @@ const CASSA_NUOVA = [
   ["registratore", "🧾", "Registratore", "scontrino fiscale"],
   ["dispositivi", "📱", "Dispositivi", "tablet collegati alla cassa"],
   ["giornate", "💰", "Giornate", "aperture, chiusure, contanti"],
-  ["fatture-clienti", "📄", "Fatture ai clienti", "il file per Aruba"],
+  ["fatture-clienti", "📄", "Fatture ai clienti", "l'invio ad Aruba"],
   ["cruscotto", "📊", "Incasso al cruscotto", "la sera alla dashboard"],
 ];
 const ANAGRAFICA = [

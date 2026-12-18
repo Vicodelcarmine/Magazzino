@@ -1,9 +1,11 @@
 // Le fatture ai clienti (tappa 10): chi paga «con fattura» non ha lo scontrino, e qui si prepara il file della
-// fattura elettronica (XML, formato FPR12) da caricare a mano nel pannello di Aruba.
+// fattura elettronica (XML, formato FPR12). Se Aruba è collegata (archivio/migrazioni/0043) il file lo carica
+// l'archivio, che gli dà anche il numero; altrimenti si scarica e si carica a mano nel pannello di Aruba.
 //
 // Niente tabelle nuove: tutto sta nel registro della cassa, come ogni altra cosa.
 //   fattura_cliente      { cliente }                       sul conto: a chi va intestata (scritto in cassa o dal magazzino)
-//   fattura_fatta        { numero, data, file, cliente, importo, descrizione, quantita } oppure { a_mano: true }
+//   fattura_fatta        { numero, data, file, cliente, importo, descrizione, quantita } oppure { a_mano: true };
+//                        con aruba: true quando è partita da qui verso Aruba (file = il nome che le ha dato Aruba)
 //   fattura_non_fatta    {}                                rimette il conto fra quelli da fatturare
 //   fattura_intestazione { ...i dati di chi emette }       senza conto: vale l'ultima
 // I clienti «ricordati» sono quelli già scritti in questi eventi: non c'è un'anagrafica a parte.
@@ -16,6 +18,8 @@ const centesimi = (n) => Math.round((Number(n) || 0) * 100);
 // Il codice di Aruba come «trasmittente»: è lei che manda la fattura all'Agenzia (dato pubblico, uguale per tutti).
 export const TRASMITTENTE = "01879020517";
 export const DESCRIZIONE = "Pasti completi";
+// Quando la fattura la manda l'archivio, nel file al posto del numero c'è questo: il numero vero lo mette lui.
+export const SEGNAPOSTO = "{{NUMERO}}";
 
 // I dati del cliente ripuliti. «recapito» è il campo unico della cassa: con la chiocciola è una PEC, senza è il codice SDI.
 // Nel campo della partita IVA può finire un codice fiscale di persona (16 caratteri): va al suo posto.
@@ -159,11 +163,11 @@ export function fattura(intest, cliente, f) {
   const mi = mancaAllIntestazione(ced), mc = mancaAlCliente(cli);
   if (mi.length) errori.push("Nei tuoi dati manca: " + mi.join(", ") + ".");
   if (mc.length) errori.push("Nei dati del cliente manca: " + mc.join(", ") + ".");
-  const numero = testo(f && f.numero, 20), data = testo(f && f.data, 10), totale = centesimi(f && f.importo);
+  const numero = f && f.numeroDallArchivio === true ? SEGNAPOSTO : testo(f && f.numero, 20), data = testo(f && f.data, 10), totale = centesimi(f && f.importo);
   const quantita = Math.max(1, Math.round(Number(f && f.quantita) || 1)), descrizione = testo(f && f.descrizione, 200) || DESCRIZIONE;
   const progressivo = testo(f && f.progressivo, 5).replace(/[^A-Za-z0-9]/g, "");
   if (!numero) errori.push("Manca il numero della fattura.");
-  else if (!/\d/.test(numero)) errori.push("Nel numero della fattura ci vuole almeno una cifra.");
+  else if (numero !== SEGNAPOSTO && !/\d/.test(numero)) errori.push("Nel numero della fattura ci vuole almeno una cifra.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) errori.push("Manca la data della fattura.");
   if (totale <= 0) errori.push("L'importo della fattura è zero.");
   if (!progressivo) errori.push("Manca il progressivo del file.");
@@ -202,4 +206,59 @@ export function fattura(intest, cliente, f) {
 // La riga del registro pronta da scrivere dal magazzino (dove non c'è una persona entrata col codice).
 export function eventoDalMagazzino(tipo, contoId, dati, quando) {
   return { conto_id: contoId || null, tipo: tipo, dati: JSON.stringify(dati || {}), persona_id: null, persona_nome: "magazzino", autorizza_id: null, avvenuto_il: quando || new Date().toISOString() };
+}
+
+// ----- Aruba: l'invio diretto (0043) -----
+// Il progressivo del file: 5 caratteri a caso. caso() = un numero fra 0 e 1 (Math.random, o uno finto nelle prove).
+export function progressivo(caso) {
+  const a = "abcdefghijklmnopqrstuvwxyz0123456789", c = caso || Math.random;
+  let s = "";
+  for (let i = 0; i < 5; i += 1) s += a[Math.floor(c() * a.length) % a.length];
+  return s;
+}
+// Lo stato di una fattura mandata (una riga di aruba_stato().fatture), in parole.
+//   classe      il colore del bollo: "attivo" (a posto), "da_completare" (in viaggio), "rifiutato" (da guardare)
+//   finale      vero = Aruba non cambierà più idea, non serve richiedere
+//   rimandabile vero = si può rimandare (con lo stesso numero, se ne aveva uno)
+const STATI = {
+  "presa in carico": ["Aruba l'ha presa: la sta mandando", "da_completare", false, false],
+  "inviata": ["Mandata all'Agenzia: aspetto l'esito", "da_completare", false, false],
+  "consegnata": ["Consegnata al cliente", "attivo", true, false],
+  "accettata": ["Accettata dal cliente", "attivo", true, false],
+  "decorrenza termini": ["Consegnata", "attivo", true, false],
+  "non consegnata": ["Emessa: il cliente la trova nel suo cassetto fiscale", "attivo", true, false],
+  "recapito impossibile": ["Emessa: il cliente la trova nel suo cassetto fiscale", "attivo", true, false],
+  "rifiutata": ["Rifiutata dal cliente", "rifiutato", true, false],
+  "scartata": ["SCARTATA dall'Agenzia: va corretta e rimandata", "rifiutato", true, true],
+  "errore elaborazione": ["Aruba non è riuscita a elaborarla: va rimandata", "rifiutato", true, true],
+  "respinta": ["Respinta da Aruba: non è partita", "rifiutato", true, true],
+  "incerta": ["Non si sa se è arrivata: guarda nel pannello di Aruba", "rifiutato", true, true],
+};
+export function statoAruba(riga) {
+  const nome = String((riga && riga.stato) || "").toLowerCase().trim(), s = STATI[nome];
+  if (!nome) return null;
+  const dettaglio = testo(riga.dettaglio, 300);
+  return s ? { stato: nome, testo: s[0], classe: s[1], finale: s[2], rimandabile: s[3], dettaglio: dettaglio }
+    : { stato: nome, testo: "Aruba dice: " + nome, classe: "da_completare", finale: false, rimandabile: false, dettaglio: dettaglio };
+}
+// Serve richiedere lo stato ad Aruba? Sì se almeno una fattura è ancora in viaggio.
+export const daRichiedere = (righe) => (righe || []).some((r) => { const s = statoAruba(r); return !!(s && !s.finale && r.file); });
+// Com'è andato un invio (la risposta di aruba_manda, o l'errore), in una frase. ok = vero se la fattura è partita.
+export function esitoInvio(r, errore) {
+  if (errore) return { ok: false, testo: errore.tipo === "rete" ? "Senza rete la fattura non parte: riprova quando torna. Non è partito niente." : "Non riuscito: " + ((errore && errore.message) || "errore") + "." };
+  const e = (r && r.esito) || "", d = testo(r && r.dettaglio, 300);
+  if (e === "ok") return { ok: true, testo: "Fattura n. " + r.numero + " mandata ad Aruba." };
+  if (e === "gia") return { ok: true, testo: "Questo conto ha già la sua fattura: n. " + (r.numero || "?") + "." };
+  if (e === "spento") return { ok: false, testo: "Aruba non è collegata: si collega dal magazzino, pagina «Fatture ai clienti»." };
+  if (e === "accesso") return { ok: false, testo: "Aruba non riconosce nome utente e password: vanno riscritti nel magazzino, «Fatture ai clienti». Non è partito niente." };
+  if (e === "aspetta") return { ok: false, testo: "Aruba chiede di aspettare: riprova fra un minuto. Non è partito niente." };
+  if (e === "non_arrivata") return { ok: false, testo: "Aruba adesso non risponde: riprova fra poco. Non è partito niente." };
+  if (e === "respinta") return { ok: false, testo: "Aruba ha respinto il file" + (d ? ": " + d : "") + ". Non è partito niente: correggi e rimanda." };
+  if (e === "non_risponde") return { ok: false, incerta: true, testo: "Non si sa se la fattura n. " + (r.numero || "?") + " è arrivata ad Aruba: guarda nel suo pannello. Se non c'è, premi «Manda di nuovo» (tiene lo stesso numero)." };
+  return { ok: false, testo: "Non riuscito" + (d ? ": " + d : "") + "." };
+}
+// La riga da scrivere nel registro quando Aruba ha preso la fattura (r = la risposta di aruba_manda).
+export function datiFatta(f, cliente, r, quando) {
+  return { tavolo: f.tavolo, numero: r.numero, data: quando.data, file: r.file || "", cliente: pulisciCliente(cliente), importo: f.importo,
+    descrizione: testo(quando.descrizione, 200) || DESCRIZIONE, quantita: Math.max(1, Math.round(Number(quando.quantita) || 1)), aruba: true };
 }

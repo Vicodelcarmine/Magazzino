@@ -683,6 +683,16 @@ async function foglioIncasso(c, opz) {
 // sola. Le regole non cambiano: stanno in regole.js, lettori.js e fiscale.js.
 // opz.sessione = lo stato della schermata, per riaprirla com'era dopo una finestra d'autorizzazione.
 const chiaveUnico = (id) => "pos.scontrino-unico." + id;
+// Aruba è collegata? Lo si chiede all'archivio (0043) una volta ogni dieci minuti. null = non lo so ancora.
+// Finché non è «sì» la cassa si comporta come prima: la fattura la fa il titolare dal magazzino.
+let arubaAccesa = null, arubaVistaIl = 0;
+async function guardaAruba() {
+  if (Date.now() - arubaVistaIl < 600000) return arubaAccesa;
+  arubaVistaIl = Date.now();
+  try { arubaAccesa = await ctx.dati.arubaAccesa(); } catch (e) { arubaAccesa = false; }
+  return arubaAccesa;
+}
+const giornoLocale = (iso) => { let d = new Date(iso || Date.now()); if (Number.isNaN(d.getTime())) d = new Date(); const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
 const TAGLI = [5, 10, 20, 50, 100, 200];
 function disegnaIncasso(c0, autorizza, opz) {
   const prezzo = prezzoC(), contoId = c0.id, lettori = opz.lettori || [], conFiscale = fiscale.acceso(ctx.ristorante);
@@ -881,6 +891,64 @@ function disegnaIncasso(c0, autorizza, opz) {
     catch (e) { S.errore = (e && e.message) || "Non salvato."; }
     S.lavoro = false; ridisegna();
   }
+  // ----- la fattura mandata ad Aruba dal cassiere (solo a conto chiuso, solo se Aruba è collegata) -----
+  // Una fattura mandata non si ritira: prima di partire il cassiere rilegge a chi va e conferma.
+  const conFatturaNelConto = () => fiscale.pagamentiDi(c).some((x) => x.pagamento.fattura === true);
+  const fatturaDaMandare = () => arubaAccesa === true && !aperto() && conFatturaNelConto() && !c.fattura;
+  async function mandaFattura() {
+    if (S.lavoro) return;
+    S.lavoro = true; S.fatturaEsito = ""; ridisegna();
+    try {
+      const eventi = await ctx.dati.eventiCassa();
+      const intest = fatture.intestazione(eventi), f = fatture.daFatturare(eventi).find((x) => x.conto_id === contoId);
+      if (!intest) S.fatturaEsito = "⚠ Mancano i dati di chi emette la fattura: li scrive il titolare nel magazzino, «Fatture ai clienti». Non è partito niente.";
+      else if (!f) S.fatturaEsito = "⚠ Su questo conto non trovo pagamenti con fattura. Non è partito niente.";
+      else {
+        const data = giornoLocale(f.il), quantita = f.coperti > 0 ? f.coperti : 1, cli = c.fatturaCliente;
+        const file = fatture.fattura(intest, cli, { numeroDallArchivio: true, data: data, importo: f.importo, quantita: quantita, pagamenti: f.pagamenti, progressivo: fatture.progressivo() });
+        if (file.errori) S.fatturaEsito = "⚠ " + file.errori.join(" ") + " Non è partito niente.";
+        else {
+          let r = null, guasto = null;
+          try { r = await ctx.dati.mandaAdAruba({ conto: contoId, xml: file.xml, data: data, importo: f.importo, cliente: fatture.clienteInBreve(cli) }); } catch (e) { guasto = e; }
+          const esito = fatture.esitoInvio(r, guasto);
+          if (r && r.esito === "spento") { arubaAccesa = false; arubaVistaIl = Date.now(); }
+          S.fatturaEsito = (esito.ok ? "✓ " : "⚠ ") + esito.testo;
+          // nel registro si scrive solo se Aruba l'ha presa (o se non si sa: il numero è speso e va guardata)
+          if (esito.ok || esito.incerta) await scriviQui(regole.evento("fattura_fatta", contoId, fatture.datiFatta(f, cli, r, { data: data, quantita: quantita }), chi, autorizza));
+        }
+      }
+    } catch (e) { S.fatturaEsito = "⚠ " + (S.fatturaEsito ? S.fatturaEsito.replace(/^[✓⚠] /, "") + " ATTENZIONE: non è rimasto scritto nel registro (" : "Non riuscito (") + ((e && e.message) || "errore") + "): avvisa il titolare."; }
+    S.fatturaChiedi = false; S.lavoro = false; ridisegna();
+  }
+  function rigaFattura() {
+    if (aperto() || !conFatturaNelConto()) return null;
+    const messaggio = S.fatturaEsito ? h("p", { class: /^✓/.test(S.fatturaEsito) ? "esito-fattura bene" : "esito-fattura male", role: "status" }, S.fatturaEsito) : null;
+    if (c.fattura) return h("div", { class: "paga-fattura" }, h("h4", {}, "📄 Fattura"), messaggio || h("p", { class: "esito-fattura bene" }, c.fattura.a_mano ? "✓ Già fatta a mano." : "✓ Fattura n. " + c.fattura.numero + " fatta."));
+    if (arubaAccesa !== true) return messaggio ? h("div", { class: "paga-fattura" }, h("h4", {}, "📄 Fattura"), messaggio) : null;
+    const k = c.fatturaCliente, manca = k ? fatture.mancaAlCliente(k) : ["i dati del cliente"];
+    const p = k ? fatture.pulisciCliente(k) : null, importo = fiscale.pagamentiDi(c).filter((x) => x.pagamento.fattura === true).reduce((t, x) => t + regole.incassato(x.pagamento), 0);
+    return h("div", { class: "paga-fattura" },
+      h("h4", {}, "📄 Fattura"),
+      messaggio,
+      k ? h("p", {}, h("strong", {}, "👤 " + fatture.clienteInBreve(k)), manca.length ? h("span", { class: "nota" }, " · manca: " + manca.join(", ")) : null) : h("p", { class: "nota" }, "Mancano i dati del cliente."),
+      S.fatturaChiedi && !manca.length ? h("div", { class: "fattura-conferma", role: "alertdialog", "aria-label": "Conferma la fattura" },
+        h("p", {}, h("strong", {}, "Rileggi prima di mandare: una fattura mandata non si ritira.")),
+        h("ul", { class: "lista" },
+          h("li", {}, "Intestata a: ", h("strong", {}, p.nome)),
+          h("li", {}, p.piva ? "Partita IVA: " : "Codice fiscale: ", h("strong", {}, p.piva || p.cf)),
+          h("li", {}, "Indirizzo: ", h("strong", {}, [p.indirizzo, [p.cap, p.comune, p.provincia].filter(Boolean).join(" ")].filter(Boolean).join(" · "))),
+          h("li", {}, "Codice SDI / PEC: ", h("strong", {}, fatture.recapito(p) || "non dato (la trova nel cassetto fiscale)")),
+          h("li", {}, "Importo: ", h("strong", {}, euro(importo)))),
+        h("div", { class: "paga-riga" },
+          h("button", { type: "button", class: "primario grande", disabled: S.lavoro, onclick: mandaFattura }, S.lavoro ? "Mando ad Aruba…" : "Sì, manda la fattura"),
+          h("button", { type: "button", disabled: S.lavoro, onclick: () => { S.fatturaChiedi = false; apriCliente(); } }, "Correggi i dati"),
+          h("button", { type: "button", class: "leggero", disabled: S.lavoro, onclick: () => { S.fatturaChiedi = false; ridisegna(); } }, "Non adesso")))
+        : h("div", { class: "paga-riga" },
+          manca.length ? h("button", { type: "button", class: "spia fattura", onclick: apriCliente }, k ? "👤 Completa i dati del cliente" : "👤 Scrivi i dati del cliente")
+            : [h("button", { type: "button", class: "primario", disabled: S.lavoro, onclick: () => { clearTimeout(uscita); S.fatturaChiedi = true; S.fatturaEsito = ""; ridisegna(); } }, "📨 Manda la fattura ad Aruba"),
+              h("button", { type: "button", class: "leggero", onclick: apriCliente }, "Cambia cliente")]),
+      h("p", { class: "nota" }, "Se non la mandi adesso resta fra quelle da fare: il titolare la trova nel magazzino, «Fatture ai clienti»."));
+  }
   function rigaCliente() {
     const k = c.fatturaCliente, manca = k ? fatture.mancaAlCliente(k) : [];
     return h("div", { class: "cliente-scelto" },
@@ -1051,7 +1119,7 @@ function disegnaIncasso(c0, autorizza, opz) {
       conFiscale && fiscale.pagamentiDi(c).length ? h("button", { type: "button", class: "leggero", onclick: () => { clearInterval(orologio); foglioScontrino(contoId); } }, "🧾 Scontrini…") : null,
       h("button", { type: "button", onclick: esci }, aperto() ? "Chiudi" : "Torna in sala"));
     // Si stanno scrivendo i dati del cliente: il modulo resta fermo dov'è (ridisegnarlo toglierebbe la tastiera).
-    if (S.vistaCliente && aperto() && moduloCliente) {
+    if (S.vistaCliente && (aperto() || fatturaDaMandare()) && moduloCliente) {
       if (!corpo.contains(moduloCliente)) metti(corpo, moduloCliente);
       sbaglio.textContent = S.errore;
       metti(fondo, sbaglio, h("div", { class: "paga-riga" }, h("button", { type: "button", onclick: () => { S.vistaCliente = false; S.errore = ""; ridisegna(); } }, "Indietro"),
@@ -1066,10 +1134,12 @@ function disegnaIncasso(c0, autorizza, opz) {
         rigaResto(),
         S.errore ? h("p", { class: "errore", role: "alert" }, S.errore) : null,
         pagamentiFatti(),
+        rigaFattura(),
         scontriniAPosto ? null : h("p", { class: "nota" }, "Il tavolo è chiuso: puoi tornare in sala anche adesso. Lo scontrino che manca lo ritrovi in sala, in alto.")));
       metti(fondo, h("button", { type: "button", class: "primario grande", onclick: esci }, "Torna in sala"));
       // Tutto a posto: si torna in sala da soli. Se c'è un resto da dare no: deve restare scritto finché serve.
-      if (scontriniAPosto && !S.resto && !S.errore && !S.attese.size && !S.falliti.length && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
+      // …e nemmeno se c'è una fattura da mandare (o appena mandata: l'esito deve restare da leggere).
+      if (scontriniAPosto && !S.resto && !S.errore && !S.attese.size && !S.falliti.length && !fatturaDaMandare() && !S.fatturaEsito && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
       return;
     }
     metti(corpo, 
@@ -1134,6 +1204,8 @@ function disegnaIncasso(c0, autorizza, opz) {
   ridisegna();
   const orologio = setInterval(giro, 1500);
   giro();
+  // se Aruba è collegata, a conto chiuso compare il tasto per mandare la fattura
+  guardaAruba().then((si) => { if (si && foglioAperto === mio) ridisegna(); });
 }
 // ----- pagamenti mandati al lettore di carte (vedi lettori.js) -----
 // Mette la richiesta in coda per la centralina e apre la finestra d'attesa. Se non parte (manca la rete), lo dice.

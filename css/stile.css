@@ -773,6 +773,9 @@ h4.portata { margin: .7rem 0 .3rem; color: var(--accento); text-transform: upper
 .spia.fattura { min-height: 2.8rem; border-width: 2px; border-color: #c594ff; color: #f0e4ff; font-weight: 700; }
 .spia.fattura.accesa { background: #c594ff; border-color: #c594ff; color: #1b0f2e; }
 .esito.fattura { color: #c594ff; }
+.esito-fattura { font-weight: 700; margin: .4rem 0; } .esito-fattura.bene { color: #2ecc71; } .esito-fattura.male { color: #ffcf5c; }
+.fattura-conferma { border: 2px solid #c594ff; border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; }
+.fattura-conferma .lista { margin: .4rem 0 .7rem; }
 /* il cliente della fattura: campi grandi, due per riga sul tablet, uno sul telefono */
 .cliente-scelto { margin-top: .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .cliente-scelto p { margin: 0; flex: 1 1 14rem; }

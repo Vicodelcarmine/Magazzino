@@ -784,6 +784,16 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Ragione sociale e indirizzo da una partita IVA (archivio europeo VIES, chiesto dall'archivio: vedi 0041).
     // Rende { esito: "trovata" | "non_trovata" | "non_risponde" | "formato", nome, indirizzo }. Serve la rete.
     cercaPartitaIva(numero) { return archivioVero.funzione("partita_iva", { numero: String(numero || "") }); },
+    // ----- le fatture ai clienti mandate ad Aruba (vedi pos/fatture.js e 0043). Sempre dal vivo: serve la rete -----
+    arubaStato() { return archivioVero.funzione("aruba_stato", { r: ristoranteId }); },
+    arubaCollega(d) { return archivioVero.funzione("aruba_collega", { r: ristoranteId, utente: (d && d.utente) || null, parola: (d && d.parola) || null, prova: d && typeof d.prova === "boolean" ? d.prova : null, prossimo: (d && d.prossimo) || null }); },
+    arubaStacca() { return archivioVero.funzione("aruba_stacca", { r: ristoranteId }); },
+    // Aruba è collegata? Lo può chiedere anche un dispositivo della cassa: è una richiesta d'invio vuota, che non
+    // manda niente (risponde «spento» se non è collegata, «errore» se lo è). Senza rete o senza 0043: no.
+    async arubaAccesa() { try { const r = await archivioVero.funzione("aruba_manda", { r: ristoranteId, conto: "", xml: "" }); return !!r && r.esito !== "spento"; } catch (e) { return false; } },
+    arubaAggiorna() { return archivioVero.funzione("aruba_aggiorna", { r: ristoranteId }); },
+    // Manda UNA fattura: risponde { esito: ok | gia | spento | accesso | aspetta | non_arrivata | respinta | non_risponde | errore, numero, file, dettaglio }.
+    mandaAdAruba(f) { return archivioVero.funzione("aruba_manda", { r: ristoranteId, conto: f.conto, xml: f.xml, data: f.data || null, importo: f.importo == null ? null : f.importo, cliente: f.cliente || null }); },
     // ----- l'incasso della sera al cruscotto del menu (vedi pos/cruscotto.js e 0042). Sempre dal vivo -----
     // Manda UNA sera: risponde { esito: ok | gia | spento | prima | errore | non_risponde, dettaglio }.
     mandaAlCruscotto(s) {

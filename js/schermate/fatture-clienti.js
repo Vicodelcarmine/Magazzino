@@ -1,6 +1,8 @@
-// Fatture ai clienti: i conti pagati «con fattura» in cassa. Qui si completano i dati del cliente e si scarica il
-// file della fattura (XML) da caricare nel pannello di Aruba. Il file non parte da solo verso nessuno.
-// Tutto sta nel registro della cassa (vedi pos/fatture.js): niente tabelle a parte.
+// Fatture ai clienti: i conti pagati «con fattura» in cassa. Qui si completano i dati del cliente e la fattura parte.
+//  - con Aruba collegata (0043): «Manda ad Aruba». Il numero lo dà l'archivio, il file lo carica lui, e qui si vede
+//    a che punto è (consegnata, scartata…). Nome utente e password di Aruba si scrivono qui e non si rileggono più;
+//  - senza: si scarica il file (XML) e lo si carica a mano nel pannello di Aruba, come prima.
+// Tutto il resto sta nel registro della cassa (vedi pos/fatture.js).
 import { h, vuoto } from "../dom.js";
 import { euro } from "../numeri.js";
 import * as fatture from "../pos/fatture.js";
@@ -9,7 +11,6 @@ const quando = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime
 const giornoDi = (iso) => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return ""; const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
 const CAMPI = [["piva", "Partita IVA o codice fiscale"], ["nome", "Intestare a"], ["indirizzo", "Indirizzo"], ["cap", "CAP"], ["comune", "Comune"], ["provincia", "Prov."], ["recapito", "Codice SDI o PEC"]];
 const MIEI = [["nome", "Denominazione"], ["piva", "Partita IVA"], ["cf", "Codice fiscale"], ["regime", "Regime fiscale"], ["indirizzo", "Indirizzo"], ["cap", "CAP"], ["comune", "Comune"], ["provincia", "Prov."], ["email", "Email (facoltativa)"]];
-const progressivo = () => { const a = "abcdefghijklmnopqrstuvwxyz0123456789"; let s = ""; for (let i = 0; i < 5; i += 1) s += a[Math.floor(Math.random() * a.length)]; return s; };
 function scarica(nome, testo) {
   const url = URL.createObjectURL(new Blob([testo], { type: "application/xml" }));
   const a = h("a", { href: url, download: nome, style: "display:none" });
@@ -18,7 +19,7 @@ function scarica(nome, testo) {
 }
 
 // Cosa c'è aperto nella pagina: resta fra un ridisegno e l'altro.
-let aperta = null, vediMiei = false, detto = "";
+let aperta = null, vediMiei = false, vediAruba = false, detto = "", richiestoIl = 0;
 
 export async function pagina(ctx, ridisegna) {
   if (!ctx.titolare) return vuoto("Le fatture le prepara solo il titolare.");
@@ -26,6 +27,16 @@ export async function pagina(ctx, ridisegna) {
   const intest = fatture.intestazione(eventi), lista = fatture.daFatturare(eventi), noti = fatture.clienti(eventi);
   const daFare = lista.filter((f) => !f.fatta), fatte = lista.filter((f) => f.fatta);
   const messaggio = detto; detto = "";
+  // Aruba: null = l'archivio non ha ancora la funzione (0043 non eseguita) oppure manca la rete: resta il file a mano.
+  let aruba = null, senzaAruba = "";
+  try { aruba = await ctx.dati.arubaStato(); } catch (e) { senzaAruba = e && e.tipo === "rete" ? "Senza rete non vedo il collegamento con Aruba." : "L'archivio non ha ancora l'invio ad Aruba (va eseguito il testo 0043 in Supabase)."; }
+  // a pagina aperta si chiede ad Aruba a che punto sono le fatture in viaggio (non più di una volta al minuto)
+  if (aruba && aruba.collegato && fatture.daRichiedere(aruba.fatture) && Date.now() - richiestoIl > 60000) {
+    richiestoIl = Date.now();
+    try { aruba = await ctx.dati.arubaAggiorna(); } catch (e) { /* resta lo stato di prima */ }
+  }
+  const mandate = new Map(((aruba && aruba.fatture) || []).map((x) => [String(x.conto_id), x]));
+  const collegata = !!(aruba && aruba.collegato);
   const scrivi = async (tipo, contoId, dati) => { await ctx.dati.registraEvento(fatture.eventoDalMagazzino(tipo, contoId, dati), "magazzino"); };
   const errore = h("p", { class: "errore", role: "alert" });
 
@@ -65,9 +76,56 @@ export async function pagina(ctx, ridisegna) {
         intest ? h("button", { type: "button", onclick: () => { vediMiei = false; ridisegna(); } }, "Chiudi") : null));
   }
 
+  // ----- il collegamento con Aruba -----
+  function collegamento() {
+    const utente = h("input", { type: "text", value: aruba.utente || "", autocomplete: "off", autocapitalize: "none", spellcheck: false, "aria-label": "Nome utente di Aruba" });
+    const parola = h("input", { type: "password", autocomplete: "new-password", placeholder: aruba.collegato ? "lascia vuoto per tenere quella che c'è" : "", "aria-label": "Password di Aruba" });
+    const prossimo = h("input", { type: "text", value: aruba.prossimo || fatture.prossimoNumero(eventi), placeholder: "es. 1/C", autocomplete: "off", "aria-label": "Numero della prossima fattura" });
+    const prova = h("input", { type: "checkbox" }); prova.checked = !!aruba.prova;
+    const sbaglio = h("p", { class: "errore", role: "alert" });
+    const salva = async (ev) => {
+      sbaglio.textContent = "";
+      if (!utente.value.trim()) { sbaglio.textContent = "Scrivi il nome utente di Aruba."; return; }
+      if (!aruba.collegato && !parola.value) { sbaglio.textContent = "Scrivi la password di Aruba."; return; }
+      if (!/\d/.test(prossimo.value)) { sbaglio.textContent = "Scrivi il numero della prossima fattura (es. 1/C)."; return; }
+      const tasto = ev.currentTarget; tasto.disabled = true;
+      try {
+        const r = await ctx.dati.arubaCollega({ utente: utente.value.trim(), parola: parola.value, prova: prova.checked, prossimo: prossimo.value.trim() });
+        if (r.accesso === "ok") { detto = "Aruba è collegata: l'accesso è riuscito."; vediAruba = false; }
+        else if (r.accesso === "credenziali") detto = "ATTENZIONE: salvato, ma Aruba NON riconosce nome utente e password. Controllali e salva di nuovo (Aruba accetta un tentativo al minuto).";
+        else if (r.accesso === "aspetta") detto = "Salvato. Aruba accetta un accesso al minuto: lo proverà alla prima fattura.";
+        else detto = "Salvato, ma Aruba adesso non risponde: l'accesso si proverà alla prima fattura.";
+        ridisegna();
+      } catch (e) { sbaglio.textContent = (e && e.message) || "Non salvato."; tasto.disabled = false; }
+    };
+    const stacca = async (ev) => {
+      ev.currentTarget.disabled = true;
+      try { await ctx.dati.arubaStacca(); detto = "Aruba staccata: nome utente e password sono stati cancellati. Le fatture tornano a mano."; vediAruba = false; ridisegna(); }
+      catch (e) { sbaglio.textContent = (e && e.message) || "Non salvato."; ev.currentTarget.disabled = false; }
+    };
+    return h("div", { class: "scheda fattura-scheda" },
+      h("h3", {}, "Collegamento con Aruba"),
+      h("p", {}, h("strong", {}, aruba.collegato ? "Collegata" + (aruba.prova ? " all'ambiente di PROVA" : "") + ": le fatture partono da qui. La prossima sarà la n. " + aruba.prossimo + "." : "Non collegata: le fatture si scaricano e si caricano a mano.")),
+      h("p", { class: "nota" }, "Servono il nome utente e la password che Aruba dà per il collegamento dei programmi alla Fatturazione Elettronica. Restano chiusi nell'archivio: da qui si scrivono e non si rileggono più, e ai tablet non arrivano."),
+      h("div", { class: "cliente-campi" },
+        h("label", { class: "cliente-indirizzo" }, h("span", {}, "Nome utente di Aruba"), utente),
+        h("label", { class: "cliente-indirizzo" }, h("span", {}, "Password di Aruba"), parola),
+        h("label", { class: "cliente-piva" }, h("span", {}, "Numero della prossima fattura"), prossimo)),
+      h("p", { class: "nota" }, "Da qui in poi il numero lo dà l'archivio, uno dopo l'altro (1/C, 2/C…): due casse non possono prendere lo stesso. Finché la cassa di prima fa ancora fatture, usa una serie diversa dalla sua. A inizio anno rimetti qui il primo numero."),
+      h("label", { class: "riga-spunta" }, prova, h("span", {}, " Ambiente di prova di Aruba (le fatture non arrivano all'Agenzia: servono credenziali di prova)")),
+      sbaglio,
+      h("div", { class: "azioni" },
+        h("button", { type: "button", class: "primario", onclick: salva }, aruba.collegato ? "Salva" : "Collega"),
+        aruba.collegato ? h("button", { type: "button", class: "pericolo", onclick: stacca }, "Stacca") : null,
+        h("button", { type: "button", class: "leggero", onclick: () => { vediAruba = false; ridisegna(); } }, "Chiudi")));
+  }
+
   // ----- una fattura da preparare -----
   function scheda(f) {
     const campi = {}, k = f.cliente || {};
+    const inAruba = fatture.statoAruba(mandate.get(String(f.conto_id)));
+    // con Aruba collegata la fattura parte da qui; una già partita si può solo rimandare, e solo se è tornata indietro
+    const daMandare = collegata && (!inAruba || inAruba.rimandabile) && !(f.fatta && f.fatta.a_mano);
     const riempi = (x) => CAMPI.forEach((c) => { campi[c[0]].value = c[0] === "recapito" ? fatture.recapito(x) : (c[0] === "piva" ? (x.piva || x.cf || "") : (x[c[0]] || "")); });
     CAMPI.forEach((c) => { campi[c[0]] = h("input", { type: "text", autocomplete: "off", "aria-label": c[1] }); });
     riempi(k);
@@ -95,7 +153,7 @@ export async function pagina(ctx, ridisegna) {
       if (!intest) { sbaglio.textContent = "Prima scrivi i tuoi dati (in alto, «I tuoi dati in fattura»)."; return; }
       const cli = cliente(), n = numero.value.trim();
       if (n && fatture.numeroUsato(eventi, n) && !(f.fatta && f.fatta.numero === n)) { sbaglio.textContent = "Il numero " + n + " l'hai già usato per un'altra fattura fatta da qui."; return; }
-      const esito = fatture.fattura(intest, cli, { numero: n, data: data.value, importo: f.importo, descrizione: descrizione.value, quantita: quantita.value, pagamenti: f.pagamenti, progressivo: progressivo() });
+      const esito = fatture.fattura(intest, cli, { numero: n, data: data.value, importo: f.importo, descrizione: descrizione.value, quantita: quantita.value, pagamenti: f.pagamenti, progressivo: fatture.progressivo() });
       if (esito.errori) { sbaglio.textContent = esito.errori.join(" "); return; }
       const tasto = ev.currentTarget; tasto.disabled = true;
       try {
@@ -105,6 +163,26 @@ export async function pagina(ctx, ridisegna) {
         detto = "Fattura " + n + " di " + euro(f.importo) + " (imponibile " + euro(esito.imponibile) + " + IVA " + euro(esito.imposta) + "): il file " + esito.file + " è nella cartella Download. Caricalo su Aruba.";
         aperta = null; ridisegna();
       } catch (e) { sbaglio.textContent = (e && e.message) || "Non salvato."; tasto.disabled = false; }
+    };
+    // Manda ad Aruba: il numero lo mette l'archivio. Nel registro si scrive solo dopo che Aruba ha preso il file.
+    const manda = async (ev) => {
+      sbaglio.textContent = "";
+      if (!intest) { sbaglio.textContent = "Prima scrivi i tuoi dati (in alto, «I tuoi dati in fattura»)."; return; }
+      if (f.aperto) { sbaglio.textContent = "Il tavolo è ancora aperto: la fattura si manda a conto chiuso."; return; }
+      const cli = cliente();
+      const file = fatture.fattura(intest, cli, { numeroDallArchivio: true, data: data.value, importo: f.importo, descrizione: descrizione.value, quantita: quantita.value, pagamenti: f.pagamenti, progressivo: fatture.progressivo() });
+      if (file.errori) { sbaglio.textContent = file.errori.join(" "); return; }
+      const tasto = ev.currentTarget; tasto.disabled = true; tasto.textContent = "Mando ad Aruba…";
+      let r = null, guasto = null;
+      try { r = await ctx.dati.mandaAdAruba({ conto: f.conto_id, xml: file.xml, data: data.value, importo: f.importo, cliente: fatture.clienteInBreve(cli) }); } catch (e) { guasto = e; }
+      const esito = fatture.esitoInvio(r, guasto);
+      try {
+        if (esito.ok || esito.incerta) await scrivi("fattura_fatta", f.conto_id, fatture.datiFatta(f, cli, r, { data: data.value, descrizione: descrizione.value, quantita: quantita.value }));
+        else if (!fatture.clienteVuoto(cli)) await scrivi("fattura_cliente", f.conto_id, { tavolo: f.tavolo, cliente: cli });
+      } catch (e) { esito.testo += " ATTENZIONE: non sono riuscito a scriverlo nel registro (" + ((e && e.message) || "errore") + "): riapri la fattura e premi di nuovo «Manda»."; }
+      if (esito.ok) { detto = esito.testo + " " + euro(f.importo) + " (imponibile " + euro(file.imponibile) + " + IVA " + euro(file.imposta) + ")."; aperta = null; }
+      else detto = "⚠ " + esito.testo;
+      ridisegna();
     };
     const soloCliente = async (ev) => {
       const cli = cliente();
@@ -129,38 +207,50 @@ export async function pagina(ctx, ridisegna) {
       h("p", { class: "nota" }, "Senza codice SDI né PEC il file si fa lo stesso (codice 0000000): il cliente trova la fattura nel suo cassetto fiscale."),
       h("h4", {}, "La fattura"),
       h("div", { class: "fattura-numeri" },
-        h("label", {}, h("span", {}, "Numero"), numero), h("label", {}, h("span", {}, "Data"), data),
+        daMandare ? null : h("label", {}, h("span", {}, "Numero"), numero), h("label", {}, h("span", {}, "Data"), data),
         h("label", { class: "larga" }, h("span", {}, "Descrizione"), descrizione), h("label", {}, h("span", {}, "Quantità"), quantita)),
-      h("p", { class: "nota" }, "Il numero deve seguire l'ultimo che hai usato: guarda su Aruba qual è. IVA al 10% compresa nel prezzo: imponibile " + euro(Math.round(f.importo / 1.1 * 100) / 100) + ", IVA " + euro(f.importo - Math.round(f.importo / 1.1 * 100) / 100) + "."),
+      inAruba ? h("p", { class: inAruba.classe === "rifiutato" ? "nota avviso" : "nota" }, "Aruba: " + inAruba.testo + (inAruba.dettaglio ? " — " + inAruba.dettaglio : "") + ".") : null,
+      h("p", { class: "nota" }, (daMandare ? (inAruba && mandate.get(String(f.conto_id)).numero ? "Riparte col suo numero, il " + mandate.get(String(f.conto_id)).numero + "." : "Il numero lo dà l'archivio al momento dell'invio: sarà il " + aruba.prossimo + ", se nel frattempo non ne parte un'altra.") : "Il numero deve seguire l'ultimo che hai usato: guarda su Aruba qual è.") + " IVA al 10% compresa nel prezzo: imponibile " + euro(Math.round(f.importo / 1.1 * 100) / 100) + ", IVA " + euro(f.importo - Math.round(f.importo / 1.1 * 100) / 100) + "."),
       sbaglio,
       h("div", { class: "azioni" },
-        h("button", { type: "button", class: "primario", onclick: fai }, f.fatta ? "⬇ Scarica di nuovo il file" : "⬇ Scarica il file per Aruba"),
+        daMandare ? h("button", { type: "button", class: "primario", onclick: manda }, inAruba ? "📨 Manda di nuovo ad Aruba" : "📨 Manda ad Aruba") : null,
+        collegata ? null : h("button", { type: "button", class: "primario", onclick: fai }, f.fatta ? "⬇ Scarica di nuovo il file" : "⬇ Scarica il file per Aruba"),
         h("button", { type: "button", onclick: soloCliente }, "Salva solo i dati del cliente"),
-        f.fatta ? null : h("button", { type: "button", class: "leggero", onclick: aMano }, "L'ho già fatta a mano su Aruba"),
+        f.fatta || (inAruba && !inAruba.rimandabile) ? null : h("button", { type: "button", class: "leggero", onclick: aMano }, "L'ho già fatta a mano su Aruba"),
         h("button", { type: "button", class: "leggero", onclick: () => { aperta = null; ridisegna(); } }, "Chiudi")));
   }
 
   const riga = (f) => {
     const manca = f.cliente ? fatture.mancaAlCliente(f.cliente) : null;
+    const riga0 = mandate.get(String(f.conto_id)), inAruba = fatture.statoAruba(riga0);
+    // una fattura partita davvero non si può «disfare» da qui: per annullarla serve una nota di credito
+    const partita = !!(inAruba && !inAruba.rimandabile);
     return h("li", { class: "riga" },
       h("strong", {}, "Tavolo " + f.tavolo + " · " + euro(f.importo)), h("span", { class: "nota" }, quando(f.il)),
       f.cliente ? h("span", {}, fatture.clienteInBreve(f.cliente)) : h("span", { class: "nota" }, "cliente da scrivere"),
       f.fatta ? h("span", { class: "bollo attivo" }, f.fatta.a_mano ? "fatta a mano" : "n. " + f.fatta.numero)
         : h("span", { class: "bollo da_completare" }, !f.cliente ? "mancano i dati" : (manca.length ? "dati da completare" : "pronta")),
-      f.fatta && f.fatta.file ? h("span", { class: "nota" }, f.fatta.file) : null,
-      h("button", { type: "button", class: f.fatta ? "leggero" : "primario", onclick: () => { aperta = f.conto_id; ridisegna(); } }, f.fatta ? "Riapri" : "Prepara"),
-      f.fatta ? h("button", { type: "button", class: "leggero", onclick: async (ev) => { ev.currentTarget.disabled = true; try { await scrivi("fattura_non_fatta", f.conto_id, { tavolo: f.tavolo }); detto = "Rimessa fra quelle da fare."; ridisegna(); } catch (e) { errore.textContent = (e && e.message) || "Non salvato."; } } }, "Non è stata fatta") : null);
+      inAruba ? h("span", { class: "bollo " + inAruba.classe, title: inAruba.dettaglio || "" }, "Aruba: " + inAruba.testo) : (f.fatta && f.fatta.file ? h("span", { class: "nota" }, f.fatta.file) : null),
+      inAruba && inAruba.classe === "rifiutato" && inAruba.dettaglio ? h("span", { class: "nota avviso" }, inAruba.dettaglio) : null,
+      h("button", { type: "button", class: f.fatta && !(inAruba && inAruba.rimandabile) ? "leggero" : "primario", onclick: () => { aperta = f.conto_id; ridisegna(); } }, inAruba && inAruba.rimandabile ? "Correggi e rimanda" : (f.fatta ? "Riapri" : "Prepara")),
+      f.fatta && !partita ? h("button", { type: "button", class: "leggero", onclick: async (ev) => { ev.currentTarget.disabled = true; try { await scrivi("fattura_non_fatta", f.conto_id, { tavolo: f.tavolo }); detto = "Rimessa fra quelle da fare."; ridisegna(); } catch (e) { errore.textContent = (e && e.message) || "Non salvato."; } } }, "Non è stata fatta") : null);
   };
   const inLavoro = aperta ? lista.find((f) => f.conto_id === aperta) : null;
+  // le fatture tornate indietro (scartate, respinte, incerte) stanno in cima: sono quelle da guardare
+  const tornate = lista.filter((f) => { const s = fatture.statoAruba(mandate.get(String(f.conto_id))); return !!(s && s.rimandabile); });
   return h("section", {},
     h("div", { class: "testata" }, h("h2", {}, "Fatture ai clienti"),
-      intest && !vediMiei ? h("button", { type: "button", class: "leggero", onclick: () => { vediMiei = true; ridisegna(); } }, "I tuoi dati in fattura") : null),
-    messaggio ? h("p", { class: "nota" }, "✓ " + messaggio) : null,
+      intest && !vediMiei ? h("button", { type: "button", class: "leggero", onclick: () => { vediMiei = true; ridisegna(); } }, "I tuoi dati in fattura") : null,
+      aruba && !vediAruba ? h("button", { type: "button", class: "leggero", onclick: () => { vediAruba = true; ridisegna(); } }, collegata ? "Aruba: collegata" + (aruba.prova ? " (prova)" : "") : "Collega Aruba") : null),
+    messaggio ? h("p", { class: /^(⚠|ATTENZIONE)/.test(messaggio) ? "nota avviso" : "nota" }, (/^(⚠|ATTENZIONE)/.test(messaggio) ? "" : "✓ ") + messaggio) : null,
     errore,
+    tornate.length ? h("p", { class: "nota avviso", role: "alert" }, "⚠ " + (tornate.length === 1 ? "Una fattura è tornata indietro" : tornate.length + " fatture sono tornate indietro") + " da Aruba: " + tornate.map((f) => "tavolo " + f.tavolo + " (" + euro(f.importo) + ")").join(", ") + ". Aprile qui sotto con «Correggi e rimanda».") : null,
     !intest || vediMiei ? mieiDati() : null,
+    aruba && vediAruba ? collegamento() : null,
     inLavoro ? scheda(inLavoro) : null,
     h("h3", {}, "Da fare" + (daFare.length ? " · " + daFare.length : "")),
     daFare.length ? h("ul", { class: "lista" }, daFare.map(riga)) : vuoto("Nessuna fattura da fare. Compaiono qui i conti pagati in cassa con «Con fattura: niente scontrino»."),
     fatte.length ? [h("h3", {}, "Fatte"), h("ul", { class: "lista" }, fatte.slice(0, 60).map(riga))] : null,
-    h("p", { class: "nota" }, "Il file scaricato va caricato a mano nel pannello di Aruba: è Aruba che lo firma e lo manda. Da qui non parte niente da solo."));
+    h("p", { class: "nota" }, collegata ? "Le fatture partono da qui verso Aruba, che le firma e le manda all'Agenzia. Lo stato si aggiorna aprendo questa pagina."
+      : (senzaAruba || "Aruba non è collegata: il file scaricato va caricato a mano nel suo pannello. Con «Collega Aruba», in alto, le fatture partono da qui.")));
 }

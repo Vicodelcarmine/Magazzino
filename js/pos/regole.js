@@ -280,7 +280,7 @@ export function conti(eventi) {
     }
     // La fattura si sistema anche a conto chiuso (i dati del cliente arrivano spesso dopo, dal magazzino).
     if (e.tipo === "fattura_cliente") { c.fatturaCliente = d.cliente && typeof d.cliente === "object" ? d.cliente : null; return; }
-    if (e.tipo === "fattura_fatta") { c.fattura = { numero: d.numero || "", data: d.data || "", file: d.file || "", a_mano: d.a_mano === true, il: e.avvenuto_il, da: e.persona_nome || "" }; if (d.cliente && typeof d.cliente === "object") c.fatturaCliente = d.cliente; return; }
+    if (e.tipo === "fattura_fatta") { c.fattura = { numero: d.numero || "", data: d.data || "", file: d.file || "", a_mano: d.a_mano === true, aruba: d.aruba === true, il: e.avvenuto_il, da: e.persona_nome || "" }; if (d.cliente && typeof d.cliente === "object") c.fatturaCliente = d.cliente; return; }
     if (e.tipo === "fattura_non_fatta") { c.fattura = null; return; }
     if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
