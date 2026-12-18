@@ -37,6 +37,23 @@ export function datiDaFile(testo) {
   return dati;
 }
 
+// Il menu «semplice» (quello del Vicolo) è un altro programma: niente MENU_DATA e niente codici dei piatti. Il file
+// è «const MENU = [ … ]» scritto a mano, e quando il titolare pubblica dal telefono nell'archivio del menu finisce
+// il menu INTERO (riga «menu»: { menu: [categorie], specialita: [categorie] }), non le sole modifiche.
+export const menuSemplice = (testo) => { const t = String(testo || ""); return t.indexOf("MENU_DATA") < 0 && /\bconst\s+MENU\s*=/.test(t); };
+// Dal menu pubblicato alle stesse categorie di datiDaFile. Le specialità diventano categorie a parte, coi piatti
+// segnati «speciale». null = nell'archivio il menu non c'è.
+export function datiDaMenuPubblicato(d) {
+  if (!d || !Array.isArray(d.menu)) return null;
+  const categoria = (c, speciale) => {
+    const visti = new Set();
+    const piatti = ((c && c.piatti) || []).filter((x) => { const n = x && String(x.nome || "").trim(); if (!n || visti.has(n)) return false; visti.add(n); return true; })
+      .map((x) => ({ nome: String(x.nome).trim(), prezzo: x.prezzo, speciale: speciale }));
+    return { slug: String((c && (c.id || c.nome)) || "").trim(), nome: (speciale ? "Specialità · " : "") + String((c && (c.nome || c.id)) || "").trim(), piatti: piatti };
+  };
+  return { categorie: d.menu.map((c) => categoria(c, false)).concat((Array.isArray(d.specialita) ? d.specialita : []).map((c) => categoria(c, true))).filter((c) => c.slug) };
+}
+
 // Dove il menu tiene le sue modifiche: lo dice il suo stesso file store.js (indirizzo e chiave PUBBLICA).
 export function archivioDaFile(testo) {
   const t = String(testo || "");
@@ -109,8 +126,20 @@ export async function leggiMenu(indirizzo, prendi) {
     return r.text();
   };
   const [filePiatti, fileArchivio] = await Promise.all([testo(base + "assets/js/menu-data.js"), testo(base + "assets/js/store.js")]);
-  const dati = datiDaFile(filePiatti);
   const arch = archivioDaFile(fileArchivio);
+  if (menuSemplice(filePiatti)) {
+    // Il menu del Vicolo: i piatti di adesso sono quelli pubblicati nel suo archivio, tutti interi.
+    if (!arch) throw new Error("Nel sito del menu non trovo l'indirizzo del suo archivio.");
+    let r;
+    try { r = await chiedi(arch.url + "/rest/v1/menu_content?key=eq.menu&select=data", { headers: { apikey: arch.chiave }, cache: "no-store" }); }
+    catch (e) { throw new Error("Il menu pubblicato non si legge (manca la rete?)."); }
+    if (!r.ok) throw new Error("Il menu pubblicato non si legge (" + r.status + ").");
+    const righe = await r.json();
+    const pubblicato = datiDaMenuPubblicato(righe[0] && righe[0].data);
+    if (!pubblicato) throw new Error("Questo menu non è ancora stato pubblicato dal suo pannello: apri il menu, entra come titolare e premi «Pubblica menu» una volta, poi riprova.");
+    return piattiDelMenu(pubblicato, null);
+  }
+  const dati = datiDaFile(filePiatti);
   let modifiche = null;
   if (arch) {
     let r;
@@ -206,10 +235,12 @@ export function confronta(voci, piatti, collegamenti) {
 // La categoria del magazzino per un piatto nuovo che arriva dal menu: quella che c'è già e somiglia,
 // altrimenti il nome breve della categoria del menu («pizze» → «Pizze»).
 export function categoriaPer(voce, esistenti) {
-  const radice = semplice(voce.slug).slice(0, 4);
+  // «spec-primi» (le specialità del menu semplice) va con i «Primi»: essere una specialità è un segno sul piatto.
+  const slug = String(voce.slug || "").replace(/^spec-/, "");
+  const radice = semplice(slug).slice(0, 4);
   const trovata = (esistenti || []).find((c) => radice && semplice(c).split(" ").some((p) => p.startsWith(radice)));
   if (trovata) return trovata;
-  const s = String(voce.slug || voce.categoria || "").replace(/-/g, " ").trim();
+  const s = String(slug || voce.categoria || "").replace(/-/g, " ").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Menu";
 }
 
