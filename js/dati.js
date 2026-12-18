@@ -145,6 +145,18 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     return lettura;
   }
 
+  // Il registro della cassa: finché nella copia non entra una riga nuova si ridà LO STESSO elenco (lo stesso oggetto),
+  // così chi ne ricava ordine e conti (pos/regole.js) riconosce che non è cambiato niente e non rifà il lavoro.
+  // Chi lo riceve non lo deve modificare: se gli serve un altro ordine se ne fa una copia.
+  let registroVisto = null;
+  async function registroCassa() {
+    if (!(copia && copia.versione && copiate.indexOf("cassa_eventi") >= 0)) return tutta("cassa_eventi");
+    await allinea();
+    const v = copia.versione(spazio, "cassa_eventi");
+    if (!registroVisto || registroVisto.v !== v) registroVisto = { v: v, righe: await copia.leggi(spazio, "cassa_eventi") };
+    return registroVisto.righe;
+  }
+
   async function modifica(tabella, id, dati) {
     const r = await archivio.modifica(tabella, { id: id, ristorante_id: ristoranteId }, dati);
     if (!r.length) throw new ErroreDato("La riga non è stata salvata: forse non hai il permesso.");
@@ -717,7 +729,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
         throw e;
       }
     },
-    async eventiCassa() { return tutta("cassa_eventi"); },
+    async eventiCassa() { return registroCassa(); },
     // Una riga nuova nel registro della cassa (vedi pos.evento). Non si modifica e non si cancella.
     async registraEvento(ev, dispositivo) {
       const riga = Object.assign({ id: nuovoId(), autore_id: archivio.utente().id, dispositivo: dispositivo || "" }, qui, ev); // ev.id, se c'è, vale
@@ -839,7 +851,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       const [articoli, piatti, righe, movimenti, prezzi, fornitori, ordini] = await Promise.all(
         ["articoli", "piatti", "righe_ricetta", "movimenti", "prezzi", "fornitori", "ordini"].map(tutta));
       const dal = impostazioni && impostazioni.cassa_nuova_dal;
-      return { articoli: articoli, piatti: piatti, righe: righe, movimenti: dal ? movimentiPerIConti(movimenti, await tutta("cassa_eventi"), dal) : movimenti, prezzi: prezzi,
+      return { articoli: articoli, piatti: piatti, righe: righe, movimenti: dal ? movimentiPerIConti(movimenti, await registroCassa(), dal) : movimenti, prezzi: prezzi,
         fornitori: fornitori, ordini: ordini, impostazioni: impostazioni || {}, adesso: Date.now() };
     },
     // Lo stesso per la cassa, che deve solo sapere le giacenze (per i piatti a cui manca un ingrediente): le quantità

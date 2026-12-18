@@ -12,7 +12,7 @@
 import * as regole from "./regole.js";
 
 const testo = (v, max) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max || 200);
-const datiDi = (e) => { if (e && typeof e.dati === "object" && e.dati) return e.dati; try { return JSON.parse((e && e.dati) || "{}") || {}; } catch (x) { return {}; } };
+const datiDi = regole.datiDi;   // letti una volta per riga e poi ricordati (vedi regole.js)
 const centesimi = (n) => Math.round((Number(n) || 0) * 100);
 
 // Il codice di Aruba come «trasmittente»: è lei che manda la fattura all'Agenzia (dato pubblico, uguale per tutti).

@@ -223,6 +223,12 @@ nav.secondario { margin-top: -.4rem; }
 .numero { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rosso { color: var(--allarme); }
 .riga.allarme { border-color: var(--allarme); }
+/* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
+.riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+.riga.regalato { border-color: var(--giallo); border-left: 7px solid var(--giallo); }
+.lista.storia { margin: .4rem 0 .6rem 1rem; }
+.lista.storia .riga:not(.cancellato):not(.regalato) { padding: .45rem .9rem; }
+.lista.storia .riga:not(.cancellato):not(.regalato) strong { font-weight: 400; }
 .nota.avviso { color: var(--giallo); flex-basis: 100%; }
 .voci { list-style: none; margin: 0 0 .8rem; padding: 0; background: var(--carta); border: 2px solid var(--bordo); border-radius: var(--raggio); }
 .voce { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem .9rem; border-bottom: 1px solid var(--bordo); }

@@ -10,7 +10,7 @@ import * as regole from "./regole.js";
 
 const soldi = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
-const datiDi = (e) => { if (e && typeof e.dati === "object" && e.dati) return e.dati; try { return JSON.parse((e && e.dati) || "{}") || {}; } catch (x) { return {}; } };
+const datiDi = regole.datiDi;   // letti una volta per riga e poi ricordati (vedi regole.js)
 
 export const MOTIVI_CASSETTO = { prelievo: ["Pagamento a un fornitore", "Spesa per il locale", "Versamento in banca", "Mance al personale"], versamento: ["Cambio moneta", "Mancia lasciata in cassa", "Rimessi soldi presi prima"] };
 
@@ -21,11 +21,13 @@ export const MOTIVI_CASSETTO = { prelievo: ["Pagamento a un fornitore", "Spesa p
 //   movimenti = prelievi e versamenti
 //   ultima    = l'ultima chiusura (per sapere se era automatica: allora il cassetto va ricontato)
 export function inCorso(eventi) {
-  const tutti = regole.inOrdine((eventi || []).slice());
-  let ultima = null;
-  tutti.forEach((e) => { if (e.tipo === "cassa_chiusa") ultima = e; });
+  const tutti = regole.inOrdine(eventi);
+  // Si cerca l'ultima chiusura partendo dal fondo: ciò che conta è la giornata in corso, non i mesi prima.
+  let dove = tutti.length - 1;
+  while (dove >= 0 && tutti[dove].tipo !== "cassa_chiusa") dove -= 1;
+  const ultima = dove >= 0 ? tutti[dove] : null;
   const da = ultima ? tempo(ultima.avvenuto_il) : 0;
-  const dopo = tutti.filter((e) => tempo(e.avvenuto_il) > da);
+  const dopo = tutti.slice(dove + 1).filter((e) => tempo(e.avvenuto_il) > da);
   const ap = dopo.find((e) => e.tipo === "cassa_aperta");
   const prima = dopo.find((e) => e.tipo !== "cassa_chiusa");
   return {
@@ -108,7 +110,7 @@ export function perPersona(eventi, da, a, nomi) {
     incassiAnnullati: { quanti: 0, valore: 0 }, scontiAMano: 0, piattiAMano: 0, omaggi: { quanti: 0, valore: 0 }, copertiTolti: 0, prenotazioniTolte: 0,
     prelievi: { quanti: 0, valore: 0 }, autorizzazioni: 0, fatti: [] }); return per.get(k); };
   const ultimoIncasso = new Map();   // conto → chi l'ha incassato e per quanto
-  regole.inOrdine((eventi || []).slice()).forEach((e) => {
+  regole.inOrdine(eventi).forEach((e) => {
     const t = tempo(e.avvenuto_il);
     if (!(t > da && t <= a)) return;
     const d = datiDi(e), p = di(e.persona_nome);

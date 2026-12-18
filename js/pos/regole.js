@@ -242,25 +242,121 @@ export function datiComanda(conto, bozza, nuovoId) {
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
 }
 
-function datiDi(e) {
+// ----- per non rifare a ogni ridisegno il lavoro già fatto -----
+// Il registro cresce ogni sera e non si accorcia mai; la cassa lo guarda a ogni tocco. Tre cose, quindi, si fanno
+// una volta sola e poi si ricordano, finché le righe sono le stesse:
+//   1. i particolari di una riga (il suo JSON) si leggono una volta per riga;
+//   2. l'ordine dei fatti si calcola una volta per elenco;
+//   3. i conti si ricavano una volta per elenco.
+// «Lo stesso elenco» è proprio lo stesso oggetto in memoria: dati.js lo ridà identico finché nella copia non entra
+// una riga nuova. Il ricordo si butta via da solo quando l'elenco non serve più (WeakMap).
+// ATTENZIONE: per questo ciò che esce da conti() e da datiDi() si LEGGE soltanto. Chi vuole cambiarlo se ne fa una copia.
+const lette = new WeakMap();      // riga → { testo, valore }
+const ordinati = new WeakMap();   // elenco → { quante, ultima, righe }
+const ricavati = new WeakMap();   // elenco → { quante, ultima, conti }
+const stesso = (r, eventi) => r && r.quante === eventi.length && r.ultima === eventi[eventi.length - 1];
+
+export function datiDi(e) {
   if (e && typeof e.dati === "object" && e.dati) return e.dati;
-  try { return JSON.parse((e && e.dati) || "{}") || {}; } catch (x) { return {}; }
+  if (!e || typeof e !== "object") return {};
+  const gia = lette.get(e);
+  if (gia && gia.testo === e.dati) return gia.valore;
+  let valore;
+  try { valore = JSON.parse(e.dati || "{}") || {}; } catch (x) { valore = {}; }
+  lette.set(e, { testo: e.dati, valore: valore });
+  return valore;
 }
 const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
+
 // L'ordine dei fatti: quando sono avvenuti (non quando sono arrivati all'archivio: senza rete arrivano dopo).
-export function inOrdine(eventi) {
+// La data di una riga si legge una volta sola e si ricorda, non a ogni confronto.
+const chiavi = new WeakMap();     // riga → { e, t, s }
+function chiave(e) {
+  let c = chiavi.get(e);
+  if (!c || c.quando !== e.avvenuto_il || c.seq !== e.seq) { c = { e: e, t: tempo(e.avvenuto_il), s: Number(e.seq) || Infinity, quando: e.avvenuto_il, seq: e.seq }; chiavi.set(e, c); }
+  return c;
+}
+const prima = (a, b) => a.t - b.t || (a.s === b.s ? 0 : a.s - b.s) || String(a.e.id).localeCompare(String(b.e.id));
+function ordina(lista) {
   // La stessa riga del registro arrivata due volte (non dovrebbe, ma costa poco) conta una volta sola.
   const visti = new Set();
-  const una = (eventi || []).filter((e) => { if (e.id == null) return true; if (visti.has(e.id)) return false; visti.add(e.id); return true; });
-  return una.sort((a, b) => tempo(a.avvenuto_il) - tempo(b.avvenuto_il)
-    || (Number(a.seq) || Infinity) - (Number(b.seq) || Infinity) || String(a.id).localeCompare(String(b.id)));
+  const una = lista.filter((e) => { if (e.id == null) return true; if (visti.has(e.id)) return false; visti.add(e.id); return true; });
+  return una.map(chiave).sort(prima).map((x) => x.e);
+}
+// Restituisce sempre un elenco NUOVO: chi lo riceve può rigirarlo o tagliarlo senza toccare quello ricordato.
+export function inOrdine(eventi) {
+  const lista = Array.isArray(eventi) ? eventi : [];
+  const gia = ordinati.get(lista);
+  if (stesso(gia, lista)) return gia.righe.slice();
+  const righe = ordinaTutto(lista);
+  ordinati.set(lista, { quante: lista.length, ultima: lista[lista.length - 1], righe: righe });
+  return righe.slice();
+}
+// Il registro intero: di solito è quello di prima con qualche riga in più in fondo, e le righe nuove sono le più
+// recenti. Allora non si rimette in ordine tutto: si attaccano in coda. Se qualcosa non torna (una riga vecchia è
+// cambiata, o ne arriva una di ieri da un tablet rimasto senza rete) si rifà l'ordine da capo, come sempre.
+let ultimoOrdine = null;          // { lista, quante, righe, visti }
+function ordinaTutto(lista) {
+  const u = ultimoOrdine;
+  if (u && lista.length >= u.quante && u.quante > 0) {
+    let uguali = true;
+    for (let i = 0; i < u.quante; i++) if (lista[i] !== u.lista[i]) { uguali = false; break; }
+    if (uguali) {
+      const visti = new Set(), nuove = [];
+      for (let i = u.quante; i < lista.length; i++) {
+        const e = lista[i];
+        if (e.id != null) { if (u.visti.has(e.id) || visti.has(e.id)) continue; visti.add(e.id); }
+        nuove.push(chiave(e));
+      }
+      nuove.sort(prima);
+      const coda = u.righe.length ? chiave(u.righe[u.righe.length - 1]) : null;
+      if (!nuove.length || !coda || prima(coda, nuove[0]) <= 0) {
+        visti.forEach((id) => u.visti.add(id));
+        const righe = nuove.length ? u.righe.concat(nuove.map((x) => x.e)) : u.righe;
+        ultimoOrdine = { lista: lista.slice(), quante: lista.length, righe: righe, visti: u.visti };
+        return righe;
+      }
+    }
+  }
+  const righe = ordina(lista), visti = new Set();
+  lista.forEach((e) => { if (e.id != null) visti.add(e.id); });
+  ultimoOrdine = { lista: lista.slice(), quante: lista.length, righe: righe, visti: visti };
+  return righe;
 }
 
 // I conti come sono adesso, ricavati dal registro. Un tipo di evento che questa versione non conosce
 // si salta: una cassa aggiornata e una vecchia possono lavorare sullo stesso registro.
+//
+// Un conto dipende SOLO dalle sue righe (quelle col suo conto_id), mai da quelle di un altro tavolo. Per questo, quando
+// nel registro entra una riga nuova, si rifà soltanto il conto a cui appartiene: tutti gli altri — mesi di conti già
+// chiusi — restano quelli già ricavati. È ciò che tiene veloce la cassa anche con anni di registro.
+const perConto = new Map();       // conto_id → { eventi: le sue righe com'erano, conto, apertura }
 export function conti(eventi) {
+  const lista = Array.isArray(eventi) ? eventi : [];
+  const gia = ricavati.get(lista);
+  if (stesso(gia, lista)) return gia.conti;
+  const gruppi = new Map();
+  lista.forEach((e) => { if (!e || !e.conto_id) return; const g = gruppi.get(e.conto_id); if (g) g.push(e); else gruppi.set(e.conto_id, [e]); });
+  const trovati = [];
+  gruppi.forEach((g, id) => {
+    let r = perConto.get(id);
+    if (!r || r.eventi.length !== g.length || !g.every((e, i) => e === r.eventi[i])) {
+      const sue = ordina(g), apertura = sue.find((e) => e.tipo === "conto_aperto");
+      r = { eventi: g, conto: apertura ? contiDi(sue).get(id) || null : null, apertura: apertura ? chiave(apertura) : null };
+      perConto.set(id, r);
+    }
+    if (r.conto) trovati.push(r);
+  });
+  // Nell'ordine in cui i tavoli sono stati aperti, com'è sempre stato.
   const per = new Map();
-  inOrdine(eventi).forEach((e) => {
+  trovati.sort((a, b) => prima(a.apertura, b.apertura)).forEach((r) => per.set(r.conto.id, r.conto));
+  ricavati.set(lista, { quante: lista.length, ultima: lista[lista.length - 1], conti: per });
+  return per;
+}
+// I conti ricavati da righe GIÀ in ordine (di un conto solo, o di tutti: il risultato è lo stesso).
+function contiDi(righeInOrdine) {
+  const per = new Map();
+  righeInOrdine.forEach((e) => {
     const d = datiDi(e);
     if (e.tipo === "conto_aperto") {
       if (!e.conto_id || per.has(e.conto_id)) return;

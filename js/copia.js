@@ -9,7 +9,9 @@
 // Le righe stanno anche in memoria, per non rileggerle dal disco a ogni pagina.
 function conMemoria(disco) {
   const memoria = new Map(); // "spazio|tabella" → Map(id → riga)
+  const versioni = new Map(); // "spazio|tabella" → quante volte sono cambiate le sue righe da quando la pagina è aperta
   const k = (s, t) => s + "|" + t;
+  const cambiata = (s, t) => versioni.set(k(s, t), (versioni.get(k(s, t)) || 0) + 1);
   async function carica(s, t) {
     if (!memoria.has(k(s, t))) {
       const m = new Map();
@@ -21,11 +23,17 @@ function conMemoria(disco) {
   return {
     async leggi(s, t) { return Array.from((await carica(s, t)).values()); },
     async conta(s, t) { return (await carica(s, t)).size; },
+    // Un numero che cambia ogni volta che le righe di una tabella cambiano: chi ha già letto la tabella e trova lo
+    // stesso numero sa che non c'è niente di nuovo, e non la rilegge né la ricalcola (vedi eventiCassa in dati.js).
+    versione(s, t) { return versioni.get(k(s, t)) || 0; },
     // Aggiunge righe nuove e sostituisce quelle con la stessa identità.
     async metti(s, t, righe) {
       if (!righe.length) return;
       const m = await carica(s, t);
-      righe.forEach((r) => m.set(r.id, r));
+      // Una riga riscaricata uguale identica (il margine di allinea.js lo fa a ogni giro) non è una novità.
+      let nuove = false;
+      righe.forEach((r) => { const c = m.get(r.id); if (!c || JSON.stringify(c) !== JSON.stringify(r)) { m.set(r.id, r); nuove = true; } });
+      if (nuove) cambiata(s, t);
       await disco.metti(s, t, righe);
     },
     // Butta via ciò che c'era e tiene solo queste righe.
@@ -33,6 +41,7 @@ function conMemoria(disco) {
       const m = new Map();
       righe.forEach((r) => m.set(r.id, r));
       memoria.set(k(s, t), m);
+      cambiata(s, t);
       await disco.svuotaTabella(s, t);
       await disco.metti(s, t, righe);
     },
@@ -44,7 +53,7 @@ function conMemoria(disco) {
     codaTogli(s, n) { return disco.codaTogli(s, n); },
     // Cancella dal dispositivo tutti gli spazi che cominciano così (per esempio all'uscita di un utente).
     async svuota(inizio) {
-      Array.from(memoria.keys()).forEach((x) => { if (x.startsWith(inizio)) memoria.delete(x); });
+      Array.from(memoria.keys()).forEach((x) => { if (x.startsWith(inizio)) { memoria.delete(x); versioni.set(x, (versioni.get(x) || 0) + 1); } });
       await disco.svuota(inizio);
     },
   };

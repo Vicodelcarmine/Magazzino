@@ -22,6 +22,7 @@ import * as stampa from "./stampa.js";
 import * as fiscale from "./fiscale.js";
 import * as fatture from "./fatture.js";
 import * as cruscotto from "./cruscotto.js";
+import * as registro from "./registro.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -2020,16 +2021,75 @@ async function vistaSala() {
   ];
 }
 
+// Il registro: mesi, dentro i giorni, dentro i tavoli, e dentro un tavolo ciò che è successo, in ordine (vedi registro.js).
+// Ciò che è stato cancellato (o regalato) si vede già da fuori, sul mese, sul giorno e sul tavolo, senza aprire niente.
+let regMese = null, regSera = null, regTavolo = null, regSolo = false;
+function bolliRegistro(x) {
+  return [
+    x.cancellazioni ? h("span", { class: "bollo rifiutato" }, "✕ " + x.cancellazioni + (x.cancellazioni === 1 ? " cancellazione" : " cancellazioni") + (x.valoreCancellato ? " · " + euro(x.valoreCancellato) : "")) : null,
+    x.regali ? h("span", { class: "bollo da_completare" }, "🎁 " + x.regali + (x.regali === 1 ? " omaggio o abbuono" : " omaggi o abbuoni") + (x.valoreRegalato ? " · " + euro(x.valoreRegalato) : "")) : null,
+  ];
+}
+function rigaRegistro(e, nomi) {
+  const p = registro.peso(e);
+  return h("li", { class: "riga" + (p ? " " + p : "") },
+    h("span", { class: "codice" }, ora(e.avvenuto_il)),
+    p === "cancellato" ? h("span", { class: "bollo rifiutato" }, "CANCELLATO") : p === "regalato" ? h("span", { class: "bollo da_completare" }, "REGALATO") : null,
+    h("strong", {}, regole.descrivi(e)),
+    h("span", { class: "nota" }, (e.persona_nome || "?") + (e.autorizza_id ? " · autorizzato da " + (nomi.get(e.autorizza_id) || "?") : "") + (e.dispositivo ? " · " + e.dispositivo : "")));
+}
 async function vistaRegistro() {
   const [eventi, persone] = await Promise.all([ctx.dati.eventiCassa(), ctx.dati.personale()]);
   const nomi = new Map(persone.map((p) => [p.id, p.nome]));
-  const ultimi = regole.inOrdine(eventi).reverse().slice(0, 300);
-  return [
-    h("div", { class: "testata" }, h("h2", {}, "Registro"), ctx.dispositivo ? null : h("a", { class: "pulsante", href: "index.html" }, "Magazzino")),
-    h("p", { class: "nota" }, "Tutto ciò che è successo in cassa, dal più recente. Niente si può modificare o cancellare."),
-    ultimi.length ? h("ul", { class: "lista" }, ultimi.map((e) => h("li", { class: "riga" + (e.tipo === "conto_annullato" ? " allarme" : "") },
-      h("strong", {}, regole.descrivi(e)), h("span", { class: "numero" }, giornoOra(e.avvenuto_il)),
-      h("span", { class: "nota" }, (e.persona_nome || "?") + (e.autorizza_id ? " · autorizzato da " + (nomi.get(e.autorizza_id) || "?") : "") + (e.dispositivo ? " · " + e.dispositivo : ""))))) : vuoto("Ancora niente."),
+  const mesi = registro.mesi(registro.sere(eventi));
+  const testa = h("div", { class: "testata" }, h("h2", {}, "Registro"),
+    h("div", { class: "filtri" },
+      h("button", { type: "button", class: regSolo ? "primario" : "", "aria-pressed": regSolo ? "true" : "false", onclick: () => { regSolo = !regSolo; disegna(); } }, regSolo ? "✕ Solo cancellazioni: sì" : "✕ Solo cancellazioni"),
+      ctx.dispositivo ? null : h("a", { class: "pulsante", href: "index.html" }, "Magazzino")));
+  if (!mesi.length) return [testa, vuoto("Ancora niente.")];
+  let iMese = mesi.findIndex((m) => m.mese === regMese);
+  if (iMese < 0) { iMese = 0; regMese = mesi[0].mese; }
+  const mese = mesi[iMese];
+  const sera = regSera ? mese.sere.find((s) => s.sera === regSera) : null;
+  if (!sera) { regSera = null; regTavolo = null; }
+
+  // ----- un giorno: i suoi tavoli, e dentro il tavolo aperto la sua storia -----
+  if (sera) {
+    const tavoli = regSolo ? sera.tavoli.filter((t) => t.cancellazioni) : sera.tavoli;
+    const cassa = regSolo ? sera.cassa.filter((e) => registro.peso(e) === "cancellato") : sera.cassa;
+    const esito = (t) => t.stato === "incassato" ? "incassato " + (t.totale == null ? "" : euro(t.totale)) : t.stato === "annullato" ? "annullato" : "ancora aperto";
+    return [testa,
+      h("p", {}, h("button", { type: "button", onclick: () => { regSera = null; regTavolo = null; disegna(); } }, "‹ " + registro.nomeMese(mese.mese))),
+      h("h3", {}, registro.nomeSera(sera.sera)),
+      h("p", { class: "dose" }, h("span", { class: "bollo" }, sera.tavoli.length + (sera.tavoli.length === 1 ? " tavolo" : " tavoli")), bolliRegistro(sera)),
+      tavoli.length ? h("ul", { class: "lista" }, tavoli.map((t) => {
+        const aperto = regTavolo === t.id;
+        return h("li", {},
+          h("button", { type: "button", class: "riga" + (t.cancellazioni ? " cancellato" : t.regali ? " regalato" : ""), "aria-expanded": aperto ? "true" : "false", onclick: () => { regTavolo = aperto ? null : t.id; disegna(); } },
+            h("strong", {}, (aperto ? "▾ " : "▸ ") + "Tavolo " + t.tavolo), h("span", { class: "codice" }, ora(t.aperto_il)),
+            h("span", {}, esito(t)), h("span", { class: "dose numero" }, bolliRegistro(t))),
+          aperto ? h("ul", { class: "lista storia" }, t.eventi.map((e) => rigaRegistro(e, nomi))) : null);
+      })) : vuoto(regSolo ? "Nessuna cancellazione sui tavoli di questo giorno." : "Nessun tavolo."),
+      cassa.length ? [h("h3", {}, "Cassa"), h("ul", { class: "lista" }, cassa.map((e) => rigaRegistro(e, nomi)))] : null,
+    ];
+  }
+
+  // ----- un mese: i suoi giorni -----
+  const giorni = regSolo ? mese.sere.filter((s) => s.cancellazioni) : mese.sere;
+  const vai = (i) => () => { regMese = mesi[i].mese; disegna(); };
+  return [testa,
+    h("p", { class: "nota" }, "Scegli un giorno, poi un tavolo: dentro c'è tutto ciò che è successo, in ordine. Niente si può modificare o cancellare."),
+    h("div", { class: "testata" },
+      h("button", { type: "button", disabled: iMese >= mesi.length - 1, onclick: iMese < mesi.length - 1 ? vai(iMese + 1) : null }, "‹ prima"),
+      h("h3", {}, registro.nomeMese(mese.mese)),
+      h("button", { type: "button", disabled: iMese <= 0, onclick: iMese > 0 ? vai(iMese - 1) : null }, "dopo ›")),
+    h("div", { class: "riquadri" },
+      h("div", { class: "riquadro" + (mese.cancellazioni ? " rosso" : "") }, h("strong", {}, String(mese.cancellazioni)), h("span", {}, "cancellazioni nel mese" + (mese.valoreCancellato ? " · " + euro(mese.valoreCancellato) : ""))),
+      h("div", { class: "riquadro" + (mese.regali ? " giallo" : "") }, h("strong", {}, String(mese.regali)), h("span", {}, "omaggi e abbuoni" + (mese.valoreRegalato ? " · " + euro(mese.valoreRegalato) : "")))),
+    giorni.length ? h("ul", { class: "lista" }, giorni.map((s) => h("li", {},
+      h("button", { type: "button", class: "riga" + (s.cancellazioni ? " cancellato" : s.regali ? " regalato" : ""), onclick: () => { regSera = s.sera; regTavolo = null; disegna(); } },
+        h("strong", {}, registro.nomeSera(s.sera)), h("span", {}, s.tavoli.length + (s.tavoli.length === 1 ? " tavolo" : " tavoli")),
+        h("span", { class: "dose numero" }, bolliRegistro(s)))))) : vuoto("Nessuna cancellazione in questo mese."),
   ];
 }
 
