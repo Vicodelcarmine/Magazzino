@@ -94,10 +94,34 @@ export function incassati(eventi, da, a) {
     .sort((x, y) => tempo(y.chiuso_il) - tempo(x.chiuso_il));
 }
 export const MOTIVI_ANNULLO_INCASSO = ["Sbagliato come hanno pagato", "Sbagliato l'importo", "Incassato il tavolo sbagliato"];
+// Annullare un incasso toglie dal conto l'ULTIMO pagamento, quello che lo aveva chiuso. Se era con la carta, i soldi al
+// cliente sono già stati presi e la cassa non li può restituire: qui si dice quanti e su quale lettore, per avvisare.
+//   automatico = l'importo era arrivato al lettore da solo (allora l'addebito è certo: l'ha confermato il lettore).
+// null se l'ultimo pagamento non era con la carta.
+export function cartaDi(incasso) {
+  const lista = (incasso && Array.isArray(incasso.pagamenti)) ? incasso.pagamenti : [], p = lista[lista.length - 1];
+  if (!p || p.modo !== "carta" || !(soldi(p.importo) > 0)) return null;
+  return { importo: soldi(p.importo), lettore: p.lettore || "", automatico: !!p.pagamento_id };
+}
+// Un tavolo riaperto dopo un incasso annullato che era passato sulla carta, e su cui la carta non è ancora stata
+// segnata di nuovo: finché è così, rimandare l'importo al lettore vorrebbe dire addebitare il cliente due volte.
+export function cartaGiaPresa(conto) {
+  if (!conto || conto.stato !== "aperto" || !conto.riaperto) return null;
+  const carta = cartaDi(conto.riaperto.era);
+  if (!carta) return null;
+  const dopo = (conto.pagamenti || []).some((p) => p.modo === "carta" && tempo(p.il) > tempo(conto.riaperto.il));
+  return dopo ? null : carta;
+}
+// La carta in parole: «35,00 € con la carta sul lettore Banco».
+export function cartaInParole(carta) {
+  return soldi(carta.importo).toFixed(2).replace(".", ",") + " € con la carta" + (carta.lettore ? " sul lettore " + carta.lettore : "");
+}
 export function datiAnnulloIncasso(conto, motivo) {
   if (!conto || conto.stato !== "incassato") throw new Error("Questo conto non è incassato.");
   if (!String(motivo || "").trim()) throw new Error("Scegli o scrivi il motivo.");
-  return { tavolo: conto.tavolo, totale: soldi((conto.incasso && conto.incasso.totale) || 0), pagamenti: (conto.incasso && conto.incasso.pagamenti) || [], motivo: String(motivo).trim().slice(0, 120) };
+  const carta = cartaDi(conto.incasso);
+  return Object.assign({ tavolo: conto.tavolo, totale: soldi((conto.incasso && conto.incasso.totale) || 0), pagamenti: (conto.incasso && conto.incasso.pagamenti) || [], motivo: String(motivo).trim().slice(0, 120) },
+    carta ? { carta: carta } : {});   // resta scritto nel registro che c'erano soldi già presi con la carta
 }
 
 // Chi ha fatto cosa, in un periodo: per ogni persona gli incassi e le cose «delicate» — righe tolte dopo l'invio,

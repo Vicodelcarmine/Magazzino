@@ -825,6 +825,14 @@ function disegnaIncasso(c0, autorizza, opz) {
       if (S.quote.size >= libere) { S.errore = "L'ultima quota si paga quando la carta in attesa ha finito."; return ridisegna(); }
     }
     const sulLettore = S.modo === "carta" && S.lettore && regoleLettori.automatico(S.lettore);
+    // Tavolo riaperto dopo un incasso annullato che era già passato sulla carta: mandare di nuovo l'importo al lettore
+    // addebiterebbe il cliente una seconda volta. Non si vieta (magari la prima è stata rimborsata), ma ci vuole un tocco in più.
+    const presa = sulLettore ? giornata.cartaGiaPresa(c) : null;
+    if (presa && S.cartaVista !== true) {
+      S.cartaVista = true;
+      S.errore = "⚠ Attenzione: " + giornata.cartaInParole(presa) + " erano già stati presi con l'incasso annullato. Se non sono stati rimborsati, scegli un lettore «a mano» invece di questo. Tocca di nuovo per mandare lo stesso l'importo al lettore.";
+      return ridisegna();
+    }
     if (S.modo === "carta" && S.lettore) p.dati.lettore = S.lettore.nome;
     // «Con fattura»: il pagamento resta nel suo modo vero (contanti, carta) ma non va sullo scontrino. Un offerto no.
     const conFattura = S.fattura && regole.NON_FISCALI.indexOf(S.modo) < 0;
@@ -1143,7 +1151,9 @@ function disegnaIncasso(c0, autorizza, opz) {
     const scontriniAPosto = !conFiscale || (q && q.completo);
     metti(testa, 
       h("div", {}, h("h3", {}, "Pagamento · tavolo " + c.tavolo),
-        h("p", { class: "nota" }, "Totale " + euro(k.totale) + (aperto() ? (c.pagato ? " · pagati " + euro(c.pagato) : "") + " · restano " + euro(resta()) : " · tutto pagato"))),
+        h("p", { class: "nota" }, "Totale " + euro(k.totale) + (aperto() ? (c.pagato ? " · pagati " + euro(c.pagato) : "") + " · restano " + euro(resta()) : " · tutto pagato")),
+        aperto() && giornata.cartaGiaPresa(c) ? h("p", { class: "avviso-carta", role: "alert" }, "⚠ L'incasso annullato di questo tavolo era già passato: " + giornata.cartaInParole(giornata.cartaGiaPresa(c))
+          + ". Se quei soldi non sono stati rimborsati, non rimandare l'importo al lettore: scegli un lettore «a mano».") : null),
       conFiscale && fiscale.pagamentiDi(c).length ? h("button", { type: "button", class: "leggero", onclick: () => { clearInterval(orologio); foglioScontrino(contoId); } }, "🧾 Scontrini…") : null,
       h("button", { type: "button", onclick: esci }, aperto() ? "Chiudi" : "Torna in sala"));
     // Si stanno scrivendo i dati del cliente: il modulo resta fermo dov'è (ridisegnarlo toglierebbe la tastiera).
@@ -1760,7 +1770,8 @@ async function foglioCassa() {
         g.movimenti.length ? h("ul", { class: "lista" }, g.movimenti.map((m) => h("li", { class: "riga" }, h("strong", {}, (m.verso === "versamento" ? "+ " : "− ") + euro(m.importo)), h("span", {}, m.motivo), h("span", { class: "nota" }, ora(m.il) + " · " + m.da)))) : null) : null,
      h("div", { class: "azioni colonna" },
       vede ? h("button", { type: "button", onclick: foglioChiHaFatto }, "👥 Chi ha fatto cosa") : null,
-      vede && r.conti ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
+      // Anche un pasto del personale si deve poter annullare: non è un incasso (r.conti non lo conta), ma il tavolo è chiuso lo stesso.
+      vede && giornata.incassati(eventi, g.da, adesso).length ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
       fiscale.acceso(ctx.ristorante) && r.conti ? h("button", { type: "button", onclick: foglioScontriniDiOggi }, "🧾 Scontrini di oggi") : null,
       fiscale.acceso(ctx.ristorante) && vede ? h("button", { type: "button", onclick: () => chiusuraFiscale() }, "🧾 Chiusura fiscale del registratore") : null,
       g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
@@ -1794,7 +1805,13 @@ async function annullaIncasso(c) {
     const fai = (motivo) => { let dati; try { dati = giornata.datiAnnulloIncasso(c, motivo); } catch (e) { errore.textContent = e.message; return; }
       contoAperto = c.id; vista = "conto";
       scrivi(regole.evento("incasso_annullato", c.id, dati, chi, autorizza)); };
+    // La carta è già stata addebitata: annullare l'incasso in cassa non restituisce niente al cliente. Va detto PRIMA.
+    const carta = giornata.cartaDi(c.incasso);
     foglio("Annulla l'incasso del tavolo " + c.tavolo,
+      carta ? h("div", { class: "avviso-carta", role: "alert" },
+        h("strong", {}, "⚠ " + (carta.automatico ? "Al cliente sono già stati presi " : "Questo incasso è segnato come ") + giornata.cartaInParole(carta) + "."),
+        h("p", {}, "Annullare l'incasso qui NON gli restituisce i soldi: il rimborso, se serve, si fa a parte dal lettore o dalla sua app."),
+        h("p", {}, "Se i soldi presi sono giusti, quando incassi di nuovo NON rimandare l'importo al lettore, o la carta viene addebitata due volte: scegli un lettore «a mano».")) : null,
       h("p", { class: "nota" }, "Il tavolo torna aperto con tutti i suoi piatti e va incassato di nuovo. Resta nel registro col tuo nome e il motivo."),
       h("div", { class: "azioni colonna" }, giornata.MOTIVI_ANNULLO_INCASSO.map((m) => h("button", { type: "button", class: "pericolo", onclick: () => fai(m) }, m))),
       h("div", { class: "dose" }, altro, h("button", { type: "button", class: "pericolo", onclick: () => fai(altro.value) }, "Annulla l'incasso")), errore);

@@ -225,6 +225,10 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Soldi già presi con la carta: l'avviso non si deve poter saltare con gli occhi */
+.avviso-carta { border: 2px solid var(--allarme); border-radius: var(--raggio); background: #2a1512; color: var(--testo); padding: .7rem .9rem; margin: .5rem 0; font-weight: 600; }
+.avviso-carta strong { color: var(--allarme); display: block; margin-bottom: .3rem; }
+.avviso-carta p { margin: .3rem 0 0; font-weight: 400; }
 .riga.regalato { border-color: var(--giallo); border-left: 7px solid var(--giallo); }
 .lista.storia { margin: .4rem 0 .6rem 1rem; }
 .lista.storia .riga:not(.cancellato):not(.regalato) { padding: .45rem .9rem; }

@@ -908,7 +908,8 @@ export function descrivi(e) {
   if (e.tipo === "cassa_chiusa") return "Chiusura di giornata" + (d.automatica ? " AUTOMATICA (contanti non verificati)" : "") + ": incasso " + euroTesto(d.totale)
     + (d.automatica ? "" : ", contanti contati " + euroTesto(d.contati) + (Math.abs(Number(d.differenza) || 0) >= 0.01 ? " (differenza " + (d.differenza > 0 ? "+" : "−") + euroTesto(Math.abs(d.differenza)) + ")" : " (tornano)"));
   if (e.tipo === "incasso_veloce") return "Incasso veloce senza tavolo: " + euroTesto(d.importo) + (d.lettore ? " sul lettore " + d.lettore : "") + " (fuori dal totale)";
-  if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "");
+  if (e.tipo === "incasso_annullato") return "ANNULLATO l'incasso del " + tav + (d.totale ? " (" + euroTesto(d.totale) + ")" : "") + ": tavolo riaperto" + (d.motivo ? " — " + d.motivo : "")
+    + (d.carta && d.carta.importo ? " · ATTENZIONE: " + euroTesto(d.carta.importo) + " erano già stati presi con la carta" + (d.carta.lettore ? " (" + d.carta.lettore + ")" : "") : "");
   if (e.tipo === "fattura_cliente") return "Fattura del " + tav + ": intestata a " + ((d.cliente && d.cliente.nome) || "?");
   if (e.tipo === "fattura_fatta") return d.a_mano ? "Fattura del " + tav + " segnata come già fatta a mano" : "Fattura " + (d.numero || "") + " del " + tav + (d.importo ? " (" + euroTesto(d.importo) + ")" : "") + ": file preparato";
   if (e.tipo === "fattura_non_fatta") return "Fattura del " + tav + " rimessa fra quelle da fare";
