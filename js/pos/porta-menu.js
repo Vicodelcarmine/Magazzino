@@ -48,6 +48,9 @@ export function creaPorta(conf, prendi) {
     arrivo(tipo, id) { return funzione("cassa_arrivo", { p_tipo: tipo, p_id: String(id) }); },
     // Toglie l'«arrivati» messo abbinando la prenotazione sbagliata (vedi 03-porta-cassa-annulla-arrivo.sql).
     nonArrivato(tipo, id) { return funzione("cassa_arrivo_annulla", { p_tipo: tipo, p_id: String(id) }); },
+    // I coperti del conto incassato di una prenotazione TheFork: se sono meno dei prenotati, il programma del menu
+    // li fa scrivere su TheFork (che fa pagare i coperti prenotati). Vedi MENU/…/supabase/53-thefork-segna-arrivi.sql.
+    coperti(id, n) { return funzione("cassa_coperti", { p_id: String(id), p_coperti: Math.max(0, Math.round(Number(n) || 0)) }); },
     buono(codice) { return funzione("cassa_buono", { p_codice: pulisciCodice(codice) }); },
     usa(codice, persone) { return funzione("cassa_usa", { p_codice: pulisciCodice(codice), p_persone: Math.max(1, Math.round(Number(persone) || 1)) }); },
   };
@@ -91,4 +94,21 @@ export function datiAbbinamento(conto, v) {
     regalo: v.regalo && !v.regalo.usato ? { codice: v.regalo.codice, testo: testoPremio(v.regalo) } : null,
     // segnato = l'«arrivati» nel pannello l'ha messo la cassa adesso: se la prenotazione si toglie dal tavolo, va tolto anche quello.
     segnato: v.stato !== "arrivati" };
+}
+
+// I coperti da dire al programma del menu: un conto INCASSATO da poco, abbinato a una prenotazione TheFork.
+// giaDetti = { conto_id: "id|coperti" } (ciò che è già stato mandato): così si manda una volta sola, e di nuovo
+// solo se l'incasso viene annullato e il conto richiuso con un altro numero.
+export function copertiDaDire(contiTutti, giaDetti, adesso) {
+  const detti = giaDetti || {}, ora = adesso || Date.now(), out = [];
+  (contiTutti || []).forEach((k) => {
+    if (!k || k.stato !== "incassato" || !k.prenotazione || k.prenotazione.tipo !== "thefork") return;
+    const quando = Date.parse(k.chiuso_il || "");
+    if (!(ora - quando < 36 * 3600e3)) return;                    // solo le ultime sere: il resto è storia
+    const n = Math.max(0, Math.round(Number(k.coperti) || 0));
+    if (n < 1) return;
+    const segno = String(k.prenotazione.id) + "|" + n;
+    if (detti[k.id] !== segno) out.push({ conto: k.id, id: String(k.prenotazione.id), coperti: n, segno: segno });
+  });
+  return out;
 }

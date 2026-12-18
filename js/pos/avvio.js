@@ -72,7 +72,34 @@ setInterval(() => {
   if (chi && !disegnando && (vista === "sala" || (vista === "conto" && inStampa)) && !foglioAperto && Date.now() - ultimoTocco > 3000) disegna();
   controllaChiusura();
   controllaCruscotto();
+  diCopertiAlMenu();
 }, 5000);
+// Una volta al minuto: i coperti dei conti TheFork incassati vanno al programma del menu, che li fa scrivere
+// su TheFork quando sono meno dei prenotati. Se manca la rete si riprova al giro dopo; ogni conto si dice una volta.
+let copertiDetti = 0, copertiInCorso = false;
+async function diCopertiAlMenu() {
+  if (!ctx || copertiInCorso || Date.now() - copertiDetti < 60000) return;
+  const conf = portaMenu.leggiPorta(ctx.ristorante);
+  if (!conf) return;
+  copertiInCorso = true; copertiDetti = Date.now();
+  try {
+    const chiave = "pos.thefork.coperti";
+    let detti = {};
+    try { detti = JSON.parse(localStorage.getItem(chiave) || "{}") || {}; } catch (e) { detti = {}; }
+    const conti = Array.from(regole.conti(await ctx.dati.eventiCassa()).values());
+    const lista = portaMenu.copertiDaDire(conti, detti);
+    if (!lista.length) return;
+    const porta = portaMenu.creaPorta(conf);
+    for (const x of lista) {
+      try { await porta.coperti(x.id, x.coperti); detti[x.conto] = x.segno; } catch (e) { /* si riprova tra un minuto */ }
+    }
+    // si tengono solo i conti ancora recenti, così l'elenco non cresce
+    const vivi = {};
+    conti.forEach((k) => { if (detti[k.id] && Date.now() - Date.parse(k.chiuso_il || "") < 48 * 3600e3) vivi[k.id] = detti[k.id]; });
+    try { localStorage.setItem(chiave, JSON.stringify(vivi)); } catch (e) { /* pazienza: si ridice */ }
+  } catch (e) { /* niente: riprova al prossimo giro */ }
+  finally { copertiInCorso = false; }
+}
 let ultimoRinfresco = 0;
 
 function mostra(nodo) { radice.replaceChildren(nodo); }
