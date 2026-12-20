@@ -522,6 +522,9 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
         sistema: "menu", chiave: String(chiave) }, qui));
       return r[0];
     },
+    // Il collegamento era stato fatto col piatto sbagliato: la stessa voce del menu passa a un altro piatto del magazzino.
+    // Il piatto di prima resta com'è, solo non è più legato al menu.
+    spostaMenu(collegamentoId, piattoId) { return modifica("collegamenti_piatto", collegamentoId, { piatto_id: piattoId }); },
     // Un piatto nato nel menu: nasce anche qui, già con nome, categoria, prezzo e specialità, e resta
     // «da completare» finché non ha la distinta base.
     async creaPiattoDaMenu(voce, categoria) {

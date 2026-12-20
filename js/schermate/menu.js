@@ -118,24 +118,30 @@ export async function pagina(ctx, ridisegna) {
 
   const lega = (v, p) => fai("Collego «" + v.nome + "»…", () => ctx.dati.collegaMenu(v.chiave, p.id), "«" + v.nome + "» collegato a «" + p.nome + "».");
   // «È un altro piatto che ho già»: si cerca per nome fra i piatti del magazzino non ancora collegati.
-  function cercaFraIMiei(v) {
+  // azione = cosa fare col piatto scelto (di norma collegarlo); etichetta = la scritta del tasto.
+  function cercaFraIMiei(v, azione, etichetta) {
+    const scelto = azione || ((p) => lega(v, p));
     const guscio = h("div", { class: "scelta-in-riga" });
     guscio.append(h("button", { type: "button", onclick: () => {
       const cerca = h("input", { type: "search", placeholder: "Scrivi il nome del piatto", "aria-label": "Cerca il piatto", autocomplete: "off" });
       const lista = h("ul", { class: "lista risultati" });
       const disegna = () => {
         const trovati = filtra(liberi, cerca.value, "").slice(0, 8);
-        lista.replaceChildren(...trovati.map((p) => h("li", {}, h("button", { type: "button", class: "riga tipo-piatto", onclick: () => lega(v, p) },
-          h("strong", {}, p.nome), h("span", { class: "nota" }, p.categoria || "")))));
+        lista.replaceChildren(...trovati.map((p) => h("li", {}, h("button", { type: "button", class: "riga tipo-piatto", onclick: () => scelto(p) },
+          h("strong", {}, p.nome), h("span", { class: "nota" }, [p.categoria || "", p.prezzo_listino != null ? euro(p.prezzo_listino) : ""].filter(Boolean).join(" · "))))));
         if (!trovati.length) lista.append(h("li", { class: "nota" }, "Nessun piatto libero con questo nome."));
       };
       cerca.addEventListener("input", disegna);
       disegna();
       guscio.replaceChildren(cerca, lista);
       cerca.focus();
-    } }, "È un piatto che ho già, con un altro nome"));
+    } }, etichetta || "È un piatto che ho già, con un altro nome"));
     return guscio;
   }
+  // Collegato per sbaglio al piatto sbagliato (successo con «Vino della casa 1/2 litro» finito su «Acqua Gassata»): la
+  // voce del menu si sposta su un altro piatto. Si sceglie fra quelli non ancora collegati; l'altro resta com'è, slegato.
+  const sposta = (x) => cercaFraIMiei(x.voce, (p) => fai("Sposto «" + x.voce.nome + "»…", () => ctx.dati.spostaMenu(x.collegamento.id, p.id),
+    "«" + x.voce.nome + "» ora è collegato a «" + p.nome + "». «" + x.piatto.nome + "» non è più collegato al menu."), "Non è «" + x.piatto.nome + "»: è un altro piatto");
 
   function rigaNuovo(x) {
     const v = x.voce;
@@ -199,12 +205,13 @@ export async function pagina(ctx, ridisegna) {
     ], true),
 
     sezione("Collegati ma diversi dal menu", diversi.length, [
-      h("p", { class: "nota" }, "Comanda il menu: «Aggiorna» porta qui nome, prezzo e specialità com'è là."),
+      h("p", { class: "nota" }, "Comanda il menu: «Aggiorna» porta qui nome, prezzo e specialità com'è là. Se invece il piatto collegato è proprio un altro (nomi che non c'entrano niente), non aggiornare: spostalo sul piatto giusto."),
       h("div", { class: "azioni" }, conConferma("Aggiorna tutti (" + diversi.length + ")", "Sì, aggiorna " + diversi.length + " piatti",
         () => fai("Aggiorno…", () => inFila(diversi, aggiorna), (n) => n + " piatti aggiornati dal menu."), "primario")),
       h("ul", { class: "lista" }, diversi.map((x) => h("li", { class: "riga" },
         h("a", { href: "#/piatti/" + x.piatto.id }, h("strong", {}, x.voce.nome)), h("span", { class: "nota" }, testoDifferenze(x)),
-        h("span", { class: "dose" }, h("button", { type: "button", onclick: () => fai("Aggiorno «" + x.voce.nome + "»…", () => aggiorna(x), "«" + x.voce.nome + "» aggiornato dal menu.") }, "Aggiorna dal menu"))))),
+        h("span", { class: "dose" }, h("button", { type: "button", onclick: () => fai("Aggiorno «" + x.voce.nome + "»…", () => aggiorna(x), "«" + x.voce.nome + "» aggiornato dal menu.") }, "Aggiorna dal menu")),
+        sposta(x)))),
     ], true),
 
     sezione("Non più nel menu", e.spariti.length, [
