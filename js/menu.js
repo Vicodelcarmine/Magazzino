@@ -232,11 +232,20 @@ export function confronta(voci, piatti, collegamenti) {
   return esito;
 }
 
+const ALCOLICO = /vin[oi]|birr|liquor|amar[oi]|cocktail|coktail|aperitiv|spirit|alcolic|digestiv|grapp|distillat|bollicin|spumant|champagne/;
 // La categoria del magazzino per un piatto nuovo che arriva dal menu: quella che c'è già e somiglia,
 // altrimenti il nome breve della categoria del menu («pizze» → «Pizze»).
 export function categoriaPer(voce, esistenti) {
   // «spec-primi» (le specialità del menu semplice) va con i «Primi»: essere una specialità è un segno sul piatto.
   const slug = String(voce.slug || "").replace(/^spec-/, "");
+  // Vini, birre, amari, cocktail: se nel magazzino c'è già la categoria degli alcolici («Alcolici e Caffetteria») vanno
+  // lì con le altre bottiglie, invece di far nascere una categoria «Vini» con dentro un piatto solo (successo il 20/12/2026
+  // col «Rosato del salento», aggiunto dal telefono in «Vini in Bottiglia»).
+  const dove = semplice(slug + " " + (voce.categoria || ""));
+  if (ALCOLICO.test(dove) && !/analcolic/.test(dove)) {
+    const alcolici = (esistenti || []).find((c) => /(^| )alcolic/.test(semplice(c)));
+    if (alcolici) return alcolici;
+  }
   const radice = semplice(slug).slice(0, 4);
   const trovata = (esistenti || []).find((c) => radice && semplice(c).split(" ").some((p) => p.startsWith(radice)));
   if (trovata) return trovata;
