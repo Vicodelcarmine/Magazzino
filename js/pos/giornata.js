@@ -201,7 +201,29 @@ function importo(v, nome) {
   if (String(v == null ? "" : v).trim() === "" || Number.isNaN(n) || n < 0 || n > 100000) throw new Error(nome + ": scrivi una cifra.");
   return soldi(n);
 }
-export function datiApertura(fondo) { return { fondo: importo(fondo, "Contanti nel cassetto") }; }
+// ----- contare il cassetto per tagli -----
+// Il titolare non scrive la cifra: scrive QUANTI pezzi ha di ogni taglio, e il conto lo fa la cassa (deciso il 20/12/2026).
+// I tagli sono solo questi: un biglietto da 100 si segna come due da 50, e le monetine sotto i 50 centesimi non si contano.
+export const TAGLI = [50, 20, 10, 5, 2, 1, 0.5];
+export const nomeTaglio = (t) => (t === 0.5 ? "0,50 €" : t + " €");
+// pezzi = { "50": 2, "0.5": 7, … } com'è scritto nei campi (anche testo). Vuoto vale zero.
+// Restituisce { totale, pezzi (solo i tagli con qualcosa), scritto (almeno un campo riempito) }.
+export function contaTagli(pezzi) {
+  const out = { totale: 0, pezzi: {}, scritto: false };
+  TAGLI.forEach((t) => {
+    const grezzo = String(pezzi == null || pezzi[t] == null ? "" : pezzi[t]).trim();
+    if (grezzo === "") return;
+    if (!/^\d{1,4}$/.test(grezzo)) throw new Error("Taglio da " + nomeTaglio(t) + ": scrivi quanti pezzi sono (un numero intero).");
+    out.scritto = true;
+    const n = Number(grezzo);
+    if (n > 0) out.pezzi[t] = n;
+    out.totale = soldi(out.totale + n * t);
+  });
+  return out;
+}
+// tagli (facoltativo) = i pezzi contati: restano scritti nel registro accanto alla cifra.
+const conTagli = (dati, tagli) => (tagli && Object.keys(tagli).length ? Object.assign(dati, { tagli: tagli }) : dati);
+export function datiApertura(fondo, tagli) { return conTagli({ fondo: importo(fondo, "Contanti nel cassetto") }, tagli); }
 export function datiMovimento(verso, quanto, motivo) {
   if (verso !== "prelievo" && verso !== "versamento") throw new Error("Scegli se i soldi escono o entrano.");
   const n = importo(quanto, "Importo");
@@ -210,14 +232,15 @@ export function datiMovimento(verso, quanto, motivo) {
   return { verso: verso, importo: n, motivo: String(motivo).trim().slice(0, 80) };
 }
 // I dati della chiusura. contati = i contanti contati nel cassetto; null = chiusura automatica (non verificati).
-export function datiChiusura(eventi, adesso, contati) {
+export function datiChiusura(eventi, adesso, contati, tagli) {
   const aperti = tavoliAperti(eventi);
   if (aperti.length) throw new Error("Ci sono ancora tavoli aperti (" + aperti.join(", ") + "): la giornata si chiude quando sono tutti incassati o annullati.");
   const g = inCorso(eventi), r = riepilogo(eventi, g.da, adesso), k = cassetto(g, r);
   const automatica = contati == null;
   const visti = automatica ? null : importo(contati, "Contanti contati");
   return Object.assign({ automatica: automatica, aperta_il: g.apertura ? g.apertura.il : null, aperta_da: g.apertura ? g.apertura.da : "",
-    cassetto: k, contati: visti, differenza: automatica ? null : soldi(visti - k.attesi), movimenti: g.movimenti }, r);
+    cassetto: k, contati: visti, differenza: automatica ? null : soldi(visti - k.attesi), movimenti: g.movimenti }, r,
+    !automatica && tagli && Object.keys(tagli).length ? { tagli: tagli } : {});
 }
 
 // Le giornate già chiuse, dalla più recente: ognuna con ciò che fu scritto alla chiusura.

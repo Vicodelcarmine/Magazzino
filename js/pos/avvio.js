@@ -1844,17 +1844,42 @@ async function foglioChiHaFatto() {
     lista.length ? lista.map(schedaPersona) : vuoto("Dall'ultima chiusura non è successo niente."));
 }
 
+// Il cassetto contato per tagli: si scrive quanti pezzi ci sono di ogni taglio e il conto lo fa la cassa (vedi giornata.js).
+// alCambio() viene chiamata a ogni tocco. leggi() dà { totale, pezzi, scritto } oppure lancia l'errore da mostrare.
+function contatoreTagli(alCambio) {
+  const campi = new Map(), parziali = new Map(), totale = h("strong", {}, euro(0));
+  const leggi = () => { const pezzi = {}; campi.forEach((c, t) => { pezzi[t] = c.value; }); return giornata.contaTagli(pezzi); };
+  const aggiorna = () => {
+    campi.forEach((c, t) => { const n = /^\d{1,4}$/.test(c.value.trim()) ? Number(c.value.trim()) : 0; parziali.get(t).textContent = n ? euro(n * t) : ""; });
+    let conto = null; try { conto = leggi(); } catch (e) { conto = null; }
+    totale.textContent = conto ? euro(conto.totale) : "—";
+    if (alCambio) alCambio();
+  };
+  const righe = giornata.TAGLI.map((t, i) => {
+    const campo = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "4", placeholder: "0", enterkeyhint: i < giornata.TAGLI.length - 1 ? "next" : "done",
+      "aria-label": "Quanti pezzi da " + giornata.nomeTaglio(t) });
+    campo.addEventListener("input", () => { campo.value = campo.value.replace(/[^0-9]/g, ""); aggiorna(); });
+    // «Invio» passa al taglio dopo, così si conta senza staccare le mani dalla tastiera
+    campo.addEventListener("keydown", (ev) => { if (ev.key !== "Enter") return; ev.preventDefault(); const dopo = campi.get(giornata.TAGLI[i + 1]); if (dopo) dopo.focus(); else campo.blur(); });
+    const parziale = h("span", { class: "numero" });
+    campi.set(t, campo); parziali.set(t, parziale);
+    return h("label", { class: "taglio" }, h("span", { class: "taglio-nome" }, giornata.nomeTaglio(t)), h("span", { class: "nota" }, "×"), campo, parziale);
+  });
+  return { nodo: h("div", { class: "tagli" }, righe, h("p", { class: "somma-incasso" }, h("span", {}, "Totale contato"), totale)), leggi: leggi, primo: campi.get(giornata.TAGLI[0]) };
+}
 function apriCassa() {
   conPermesso("chiusura", "Aprire la cassa", (autorizza) => {
-    const fondo = campoSoldi({ placeholder: "0,00", "aria-label": "Contanti nel cassetto" });
     const errore = h("p", { class: "errore", role: "alert" });
+    const tagli = contatoreTagli(() => { errore.textContent = ""; });
     foglio("Apri la cassa",
-      h("p", { class: "nota" }, "Conta i contanti che ci sono adesso nel cassetto e scrivili: è da qui che a fine serata si controlla se i conti tornano."),
-      h("form", { onsubmit: (ev) => { ev.preventDefault(); let dati; try { dati = giornata.datiApertura(fondo.value); } catch (e) { errore.textContent = e.message; return; }
+      h("p", { class: "nota" }, "Conta il fondo cassa: scrivi quanti pezzi hai di ogni taglio, il conto lo faccio io. Un biglietto da 100 vale due da 50. È da qui che a fine serata si controlla se i conti tornano."),
+      h("form", { onsubmit: (ev) => { ev.preventDefault(); let dati;
+        try { const conto = tagli.leggi(); if (!conto.scritto) throw new Error("Scrivi quanti pezzi ci sono (se il cassetto è vuoto, metti 0 in un taglio).");
+          dati = giornata.datiApertura(conto.totale, conto.pezzi); } catch (e) { errore.textContent = e.message; return; }
         scrivi(regole.evento("cassa_aperta", null, dati, chi, autorizza)); } },
-        h("label", {}, h("span", { class: "etichetta" }, "Contanti nel cassetto"), fondo), errore,
+        tagli.nodo, errore,
         h("button", { type: "submit", class: "primario grande" }, "Apri la cassa")));
-    setTimeout(() => fondo.focus(), 0);
+    setTimeout(() => tagli.primo.focus(), 0);
   });
 }
 function movimentoCassetto() {
@@ -1883,22 +1908,27 @@ function chiudiGiornata() {
       h("p", { class: "nota" }, "La giornata si chiude quando sono tutti incassati o annullati. Se serve, la chiusura si fa domani."));
     const g = giornata.inCorso(eventi), adesso = Date.now(), r = giornata.riepilogo(eventi, g.da, adesso), k = giornata.cassetto(g, r);
     const senzaScontrino = fiscale.senzaScontrino(giornata.incassati(eventi, g.da, adesso), ctx.ristorante, await codaFiscale(true));
-    const contati = campoSoldi({ placeholder: "0,00", "aria-label": "Contanti contati" });
-    const esito = h("p", { class: "somma-incasso" }), errore = h("p", { class: "errore", role: "alert" });
+    const esito = h("p", { class: "somma-incasso" }), errore = h("p", { class: "errore", role: "alert" }), spiccioli = h("p", { class: "nota" });
     const confronta = () => {
-      const n = Number(String(contati.value).trim().replace(",", "."));
-      if (String(contati.value).trim() === "" || Number.isNaN(n)) return esito.replaceChildren();
-      const d = Math.round((n - k.attesi) * 100) / 100;
+      errore.textContent = ""; spiccioli.textContent = "";
+      let conto; try { conto = tagli.leggi(); } catch (e) { return esito.replaceChildren(); }
+      if (!conto.scritto) return esito.replaceChildren();
+      const d = Math.round((conto.totale - k.attesi) * 100) / 100;
       esito.replaceChildren(h("span", {}, Math.abs(d) < 0.01 ? "I contanti tornano" : (d > 0 ? "Ci sono soldi in più" : "Mancano soldi")), h("strong", { class: Math.abs(d) < 0.01 ? "" : "rosso" }, Math.abs(d) < 0.01 ? "✓" : euro(Math.abs(d))));
+      // Le monetine sotto i 50 centesimi non si contano: una differenza così piccola sono loro, non un ammanco.
+      if (Math.abs(d) >= 0.01 && Math.abs(d) < 0.5) spiccioli.textContent = "Meno di 50 centesimi: sono le monetine che non si contano.";
     };
-    contati.addEventListener("input", confronta);
+    const tagli = contatoreTagli(confronta);
     foglio("Chiudi la giornata",
       g.apertura ? null : h("p", { class: "nota avviso" }, "La cassa oggi non era stata aperta: il cassetto di partenza vale zero, quindi il controllo dei contanti conta solo gli incassi."),
       vociGiornata(r, k),
-      h("label", {}, h("span", { class: "etichetta" }, "Contanti contati nel cassetto"), contati), esito, errore,
+      h("h4", {}, "Contanti contati nel cassetto"),
+      h("p", { class: "nota" }, "Scrivi quanti pezzi hai di ogni taglio: il conto lo faccio io. Un biglietto da 100 vale due da 50."),
+      tagli.nodo, esito, spiccioli, errore,
       h("button", { type: "button", class: "primario grande", onclick: async (ev) => {
         const tasto = ev.currentTarget; tasto.disabled = true;
-        let dati; try { dati = giornata.datiChiusura(await ctx.dati.eventiCassa(), Date.now(), contati.value); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
+        let dati; try { const conto = tagli.leggi(); if (!conto.scritto) throw new Error("Conta il cassetto: scrivi quanti pezzi ci sono (se è vuoto, metti 0 in un taglio).");
+          dati = giornata.datiChiusura(await ctx.dati.eventiCassa(), Date.now(), conto.totale, conto.pezzi); } catch (e) { errore.textContent = e.message; tasto.disabled = false; return; }
         const ok = await scrivi(regole.evento("cassa_chiusa", null, dati, chi, autorizza));
         if (ok) { cruscottoGuardatoIl = 0; controllaCruscotto(); }
         if (ok) { avviso = "Giornata chiusa: incasso " + euro(dati.totale) + (Math.abs(dati.differenza) < 0.01 ? ", i contanti tornano." : ", differenza di contanti " + euro(Math.abs(dati.differenza)) + (dati.differenza > 0 ? " in più." : " in meno.")); disegna();
@@ -1906,7 +1936,7 @@ function chiudiGiornata() {
       } }, "Chiudi la giornata"),
       senzaScontrino.length ? h("p", { class: "nota avviso" }, "Attenzione: " + (senzaScontrino.length === 1 ? "un tavolo incassato non ha" : senzaScontrino.length + " tavoli incassati non hanno") + " ancora lo scontrino (" + senzaScontrino.map((x) => x.tavolo).join(", ") + "). Falli prima della chiusura fiscale: li trovi in sala, in alto.") : null,
       h("p", { class: "nota" }, "Resta nel registro col tuo nome. " + (fiscale.acceso(ctx.ristorante) ? "Subito dopo la cassa ti chiede di fare la chiusura fiscale sul registratore." : "La chiusura fiscale, per ora, si fa ancora sulla cassa di adesso.")));
-    setTimeout(() => contati.focus(), 0);
+    setTimeout(() => tagli.primo.focus(), 0);
   });
 }
 // L'incasso delle sere finite va al cruscotto del menu (vedi cruscotto.js). Lo fa qualunque cassa accesa, ogni dieci

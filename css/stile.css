@@ -225,6 +225,13 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Il cassetto contato per tagli: taglio · quanti pezzi · quanto fa */
+.tagli { display: grid; gap: .4rem; margin: .6rem 0; }
+.taglio { display: grid; grid-template-columns: 5rem 1rem 6rem 1fr; align-items: center; gap: .5rem; }
+.taglio-nome { font-weight: 700; font-size: 1.15rem; text-align: right; }
+.taglio input { text-align: center; font-size: 1.2rem; font-weight: 700; padding: .5rem .3rem; }
+.taglio .numero { color: var(--tenue); }
+.tagli .somma-incasso { border-top: 1px solid var(--bordo); padding-top: .6rem; margin-top: .3rem; }
 /* Soldi già presi con la carta: l'avviso non si deve poter saltare con gli occhi */
 .avviso-carta { border: 2px solid var(--allarme); border-radius: var(--raggio); background: #2a1512; color: var(--testo); padding: .7rem .9rem; margin: .5rem 0; font-weight: 600; }
 .avviso-carta strong { color: var(--allarme); display: block; margin-bottom: .3rem; }
