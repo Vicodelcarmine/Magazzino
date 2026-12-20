@@ -232,8 +232,12 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       const dati = controlla(convalida.preparazione(input));
       return input.id ? modifica("articoli", input.id, dati) : creaConCodice("articoli", "preparazione", dati);
     },
-    salvaPiatto(input) {
-      const dati = controlla(convalida.piatto(input));
+    // Il nome si sistema («Prima lettera maiuscola», vedi convalida.js) quando il piatto nasce o quando lo si riscrive.
+    // Se nella scheda si cambia altro (il prezzo, la categoria) il nome resta com'è: non si rinomina un piatto di nascosto.
+    async salvaPiatto(input) {
+      const prima = input.id ? (await tutta("piatti")).find((x) => x.id === input.id) : null;
+      const intatto = !!prima && String(prima.nome) === String(input.nome == null ? "" : input.nome).trim();
+      const dati = controlla(convalida.piatto(intatto ? Object.assign({}, input, { nome_come_scritto: true }) : input));
       if (dati.senza_merce) dati.stato = "attivo";
       return input.id ? modifica("piatti", input.id, dati) : creaConCodice("piatti", "piatto", dati);
     },
@@ -521,7 +525,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Un piatto nato nel menu: nasce anche qui, già con nome, categoria, prezzo e specialità, e resta
     // «da completare» finché non ha la distinta base.
     async creaPiattoDaMenu(voce, categoria) {
-      const dati = controlla(convalida.piatto({ nome: voce.nome, categoria: categoria,
+      const dati = controlla(convalida.piatto({ nome: voce.nome, nome_come_scritto: true, categoria: categoria,
         prezzo_listino: voce.prezzo == null ? "" : voce.prezzo, speciale: voce.speciale === true }));
       const piatto = await creaConCodice("piatti", "piatto", dati);
       await api.collegaMenu(voce.chiave, piatto.id);
@@ -608,7 +612,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     },
     // Una voce di cassa nuova: nasce il piatto (con la distinta da fare, oppure senza merce) e si collega.
     async creaPiattoDaVoce(voce, senzaMerce) {
-      const dati = controlla(convalida.piatto({ nome: voce.descrizione || "Voce di cassa " + voce.codice, categoria: senzaMerce ? "Senza merce" : "",
+      const dati = controlla(convalida.piatto({ nome: voce.descrizione || "Voce di cassa " + voce.codice, nome_come_scritto: true, categoria: senzaMerce ? "Senza merce" : "",
         prezzo_listino: voce.quantita > 0 && voce.importo > 0 ? Math.round(voce.importo / voce.quantita * 100) / 100 : "", senza_merce: !!senzaMerce }));
       if (dati.senza_merce) dati.stato = "attivo";
       const piatto = await creaConCodice("piatti", "piatto", dati);

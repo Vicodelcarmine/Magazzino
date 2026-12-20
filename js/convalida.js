@@ -31,9 +31,25 @@ export function fornitore(input, esistenti) {
   return { ok: true, dati: { nome: nome, note: pulisci(input.note), attivo: input.attivo !== false, giorni_fattura: giorni } };
 }
 
+// Come si scrivono i nomi (deciso dal titolare il 20/12/2026), così l'anagrafica resta ordinata chiunque scriva:
+//   - gli ARTICOLI di magazzino (ciò che si compra) sempre TUTTO MAIUSCOLO: «VINO ROSÈ», «SALE FINO»;
+//   - i PIATTI (ciò che si vende) con la sola prima lettera maiuscola: «Vino rosè».
+// Le preparazioni restano come sono scritte. I nomi che arrivano dal menu digitale non si toccano: lì comanda il menu.
+export function nomeArticolo(testo) { return pulisci(testo).toLocaleUpperCase("it"); }
+// Scritto tutto maiuscolo o tutto minuscolo diventa «Prima lettera maiuscola». Se invece le maiuscole sono messe con
+// criterio («Poretti IPA 33 cl», «Coca Cola») si rispettano: si sistema soltanto la prima lettera.
+export function nomePiatto(testo) {
+  const nome = pulisci(testo);
+  if (!nome) return nome;
+  const lettere = nome.replace(/[^\p{L}]/gu, "");
+  const tuttoUguale = lettere && (lettere === lettere.toLocaleUpperCase("it") || lettere === lettere.toLocaleLowerCase("it"));
+  const base = tuttoUguale ? nome.toLocaleLowerCase("it") : nome;
+  return base.replace(/\p{L}/u, (l) => l.toLocaleUpperCase("it"));
+}
+
 // I codici non passano di qui: li assegna il sistema (codici.js, dati.js).
 export function articolo(input) {
-  const nome = pulisci(input.nome);
+  const nome = nomeArticolo(input.nome);
   if (!nome) return no("Scrivi il nome dell'articolo.");
   if (UNITA.indexOf(input.udm) < 0) return no("Scegli l'unità di misura.");
   const tipo = input.tipo === "tempo" ? "tempo" : "ricetta";
@@ -55,8 +71,9 @@ export function articolo(input) {
   return { ok: true, dati: dati };
 }
 
+// nome_come_scritto: il nome non si sistema (arriva dal menu o dalla cassa di prima, oppure non è stato toccato).
 export function piatto(input) {
-  const nome = pulisci(input.nome);
+  const nome = input.nome_come_scritto === true ? pulisci(input.nome) : nomePiatto(input.nome);
   if (!nome) return no("Scrivi il nome del piatto.");
   let prezzo = null;
   if (input.prezzo_listino != null && String(input.prezzo_listino).trim() !== "") {
