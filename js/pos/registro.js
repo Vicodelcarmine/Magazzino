@@ -59,13 +59,16 @@ export function sere(eventi) {
     if (e.tipo === "conto_aperto" && e.conto_id && !tavoli.has(e.conto_id)) {
       const c = conti.get(e.conto_id) || {};
       const t = Object.assign({ id: e.conto_id, tavolo: c.tavolo || datiDi(e).tavolo || "?", aperto_il: e.avvenuto_il, coperti: c.coperti || 0,
-        stato: c.stato || "aperto", totale: c.stato === "incassato" && c.incasso ? soldi(c.incasso.totale) : null, eventi: [], sera: seraDi(e.avvenuto_il) }, somma());
+        stato: c.stato || "aperto", unito_in: c.unito_in ? c.unito_in.tavolo : "", totale: c.stato === "incassato" && c.incasso ? soldi(c.incasso.totale) : null, eventi: [], sera: seraDi(e.avvenuto_il) }, somma());
       tavoli.set(e.conto_id, t);
       seraPer(t.sera).tavoli.push(t);
     }
     const t = e.conto_id ? tavoli.get(e.conto_id) : null;
     const s = seraPer(t ? t.sera : seraDi(e.avvenuto_il));
     if (t) { t.eventi.push(e); conta(t, e); } else s.cassa.push(e);
+    // la riga che fonde due tavoli si legge anche nella storia di quello che è entrato nell'altro
+    const entrato = e.tipo === "tavoli_uniti" ? tavoli.get(datiDi(e).da_conto) : null;
+    if (entrato && entrato !== t) entrato.eventi.push(e);
     conta(s, e);
   });
   return Array.from(perSera.values()).sort((a, b) => (a.sera < b.sera ? 1 : -1));

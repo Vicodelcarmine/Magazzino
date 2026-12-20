@@ -112,6 +112,7 @@ export const EVENTI = {
   conto_aperto: "Tavolo aperto",
   conto_coperti: "Coperti cambiati",
   conto_spostato: "Conto spostato",
+  tavoli_uniti: "Tavoli uniti o separati",
   conto_annullato: "Conto annullato",
   comanda_inviata: "Comanda inviata",
   riga_tolta: "Riga tolta dopo l'invio",
@@ -336,7 +337,14 @@ export function conti(eventi) {
   const gia = ricavati.get(lista);
   if (stesso(gia, lista)) return gia.conti;
   const gruppi = new Map();
-  lista.forEach((e) => { if (!e || !e.conto_id) return; const g = gruppi.get(e.conto_id); if (g) g.push(e); else gruppi.set(e.conto_id, [e]); });
+  const metti = (id, e) => { const g = gruppi.get(id); if (g) g.push(e); else gruppi.set(id, [e]); };
+  lista.forEach((e) => {
+    if (!e || !e.conto_id) return;
+    metti(e.conto_id, e);
+    // La riga che fonde due conti riguarda tutti e due: quello che riceve (conto_id) e quello che entra (da_conto).
+    // È una riga sola apposta: o è scritta, e vale per entrambi, o non c'è: non può restare un tavolo fuso a metà.
+    if (e.tipo === "tavoli_uniti") { const altro = datiDi(e).da_conto; if (altro && altro !== e.conto_id) metti(altro, e); }
+  });
   const trovati = [];
   gruppi.forEach((g, id) => {
     let r = perConto.get(id);
@@ -362,7 +370,31 @@ function contiDi(righeInOrdine) {
       if (!e.conto_id || per.has(e.conto_id)) return;
       per.set(e.conto_id, { id: e.conto_id, tavolo_id: d.tavolo_id || null, tavolo: d.tavolo || "", coperti: Number(d.coperti) || 0,
         stato: "aperto", aperto_il: e.avvenuto_il, aperto_da: e.persona_nome || "", eventi: 1, righe: [], comande: 0, totale: 0, chiamate: [], preconti: 0,
+        // tavolo_solo = il nome del SUO tavolo; uniti = gli altri tavoli che occupa (tavolo grande); unitiDa = i conti entrati in questo
+        tavolo_solo: d.tavolo || "", uniti: [], unitiDa: [],
         divisione: null, pagamenti: [], pagato: 0, quotePagate: 0, copertiPagati: 0, sconto: null, abbuono: null, prenotazione: null, buoni: [], pagamentiLettore: [] });
+      return;
+    }
+    // Tavoli uniti. Tre casi con la stessa riga: si aggiungono tavoli liberi (tavolo grande), si separano (uniti vuoto),
+    // oppure un altro conto entra in questo con tutto ciò che ha (da_conto, con le sue righe com'erano in quel momento).
+    if (e.tipo === "tavoli_uniti") {
+      const entra = d.da_conto && d.da_conto !== e.conto_id ? per.get(d.da_conto) : null;
+      // il conto che entra si chiude qui: non è annullato né incassato, le sue righe sono passate all'altro
+      if (entra && entra.stato === "aperto") { entra.stato = "unito"; entra.chiuso_il = e.avvenuto_il; entra.unito_in = { conto: e.conto_id, tavolo: d.tavolo || "", da: e.persona_nome || "" }; entra.righe = []; entra.eventi += 1; }
+      const a = per.get(e.conto_id);
+      if (!a || a.stato !== "aperto") return;
+      a.eventi += 1;
+      a.tavolo = d.tavolo || a.tavolo;
+      a.uniti = (Array.isArray(d.uniti) ? d.uniti : []).filter((x) => x && x.id && x.id !== a.tavolo_id).map((x) => ({ id: x.id, nome: x.nome || "" }));
+      if (d.da_conto && d.da_conto !== a.id && a.unitiDa.indexOf(d.da_conto) < 0) {
+        a.unitiDa.push(d.da_conto);
+        a.coperti += Math.max(0, Math.round(Number(d.coperti) || 0));
+        (Array.isArray(d.righe) ? d.righe : []).forEach((r) => {
+          if (!r || !r.id || a.righe.some((x) => x.id === r.id)) return;
+          a.righe.push(Object.assign({ senza: [], aggiunte: [], nota: "", uscita: 1, tolte: 0, offerte: 0, scontata: null }, r, { pagate: 0, comanda: a.comande + (Number(r.comanda) || 1), da_tavolo: d.da_tavolo || "" }));
+        });
+        a.comande += Math.max(0, Math.round(Number(d.comande) || 0));
+      }
       return;
     }
     const c = per.get(e.conto_id);
@@ -380,7 +412,7 @@ function contiDi(righeInOrdine) {
     if (e.tipo === "fattura_non_fatta") { c.fattura = null; return; }
     if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
-    else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; }
+    else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; c.tavolo_solo = c.tavolo; c.uniti = []; }
     else if (e.tipo === "conto_annullato") { c.stato = "annullato"; c.chiuso_il = e.avvenuto_il; c.motivo = d.motivo || ""; }
     else if (e.tipo === "comanda_inviata") {
       c.comande += 1;
@@ -872,7 +904,8 @@ export function ritardoDelTavolo(ritardi) {
 export function sala(tavoli, eventi) {
   const aperti = Array.from(conti(eventi).values()).filter((c) => c.stato === "aperto");
   const perTavolo = new Map();
-  aperti.forEach((c) => { if (!perTavolo.has(c.tavolo_id)) perTavolo.set(c.tavolo_id, []); perTavolo.get(c.tavolo_id).push(c); });
+  // un tavolo grande (più tavoli uniti) si vede occupato su ognuno dei suoi tavoli: è sempre lo stesso conto
+  aperti.forEach((c) => { [c.tavolo_id].concat((c.uniti || []).map((x) => x.id)).forEach((id) => { if (!perTavolo.has(id)) perTavolo.set(id, []); if (perTavolo.get(id).indexOf(c) < 0) perTavolo.get(id).push(c); }); });
   const vivi = (tavoli || []).filter((t) => t.attivo !== false && t.attivo !== 0)
     .sort((a, b) => (Number(a.ordine) || 0) - (Number(b.ordine) || 0) || String(a.nome).localeCompare(String(b.nome), "it", { numeric: true }));
   const zone = [];
@@ -887,6 +920,53 @@ export function sala(tavoli, eventi) {
   };
 }
 
+// ----- unire i tavoli -----
+// «1+2+3»: il nome di un tavolo grande, col suo tavolo per primo.
+const nomeGrande = (nomi) => nomi.filter(Boolean).filter((n, i, tutti) => tutti.indexOf(n) === i).join("+");
+const tavoliDi = (conto) => [{ id: conto.tavolo_id, nome: conto.tavolo_solo || conto.tavolo }].concat(conto.uniti || []);
+// Aggiungere tavoli LIBERI a un conto (tavolo grande). aggiunti = [{ id, nome }].
+export function datiUnione(conto, aggiunti) {
+  if (!conto || conto.stato !== "aperto") throw new Error("Questo tavolo non è aperto.");
+  const nuovi = (aggiunti || []).filter((t) => t && t.id && t.id !== conto.tavolo_id && !(conto.uniti || []).some((x) => x.id === t.id));
+  if (!nuovi.length) throw new Error("Scegli almeno un tavolo da unire.");
+  const tutti = tavoliDi(conto).concat(nuovi.map((t) => ({ id: t.id, nome: t.nome })));
+  return { tavolo: nomeGrande(tutti.map((t) => t.nome)), uniti: tutti.slice(1), da: conto.tavolo };
+}
+// Tornare a un tavolo solo: gli altri si liberano. Ciò che è sul conto resta tutto sul suo tavolo.
+export function datiSeparazione(conto) {
+  if (!conto || conto.stato !== "aperto") throw new Error("Questo tavolo non è aperto.");
+  if (!(conto.uniti || []).length) throw new Error("Questo tavolo non è unito a nessun altro.");
+  return { tavolo: conto.tavolo_solo || conto.tavolo, uniti: [], da: conto.tavolo };
+}
+// Perché un conto non può ENTRARE in un altro: ciò che ha (pagamenti, sconti, prenotazione) andrebbe perso. "" = può.
+export function nonPuoEntrare(conto) {
+  if (!conto || conto.stato !== "aperto") return "non è aperto";
+  if ((conto.pagamenti || []).length) return "ha già dei pagamenti";
+  if (conto.divisione) return "è diviso alla romana";
+  if (conto.sconto || conto.abbuono) return "ha uno sconto o un abbuono";
+  if (conto.prenotazione || (conto.buoni || []).length) return "ha una prenotazione o un buono abbinato";
+  return "";
+}
+// Due tavoli che pagano insieme: tutto ciò che c'è su «entra» passa su «riceve», che ne occupa anche i tavoli.
+// Non si torna indietro. Ciò che è su «riceve» (sconti, pagamenti già fatti) resta com'è.
+export function datiFusione(riceve, entra) {
+  if (!riceve || riceve.stato !== "aperto" || !entra || entra.stato !== "aperto") throw new Error("Tutti e due i tavoli devono essere aperti.");
+  if (riceve.id === entra.id) throw new Error("È lo stesso tavolo.");
+  const no = nonPuoEntrare(entra);
+  if (no) throw new Error("Il tavolo " + entra.tavolo + " " + no + ": non può entrare in un altro conto.");
+  const tutti = tavoliDi(riceve).concat(tavoliDi(entra)).filter((t, i, lista) => t.id && lista.findIndex((x) => x.id === t.id) === i);
+  return { tavolo: nomeGrande(tutti.map((t) => t.nome)), uniti: tutti.slice(1), da: riceve.tavolo, da_conto: entra.id, da_tavolo: entra.tavolo,
+    coperti: Number(entra.coperti) || 0, comande: Number(entra.comande) || 0, valeva: entra.totale || 0,
+    righe: (entra.righe || []).map((r) => Object.assign({}, r)) };
+}
+// Fra due conti, quale riceve e quale entra. Di norma riceve il primo (il tavolo su cui si è premuto); se però è
+// l'altro ad avere sconti o pagamenti da non perdere, si fa al contrario. Se li hanno tutti e due non si può.
+export function versoFusione(primo, secondo) {
+  if (!nonPuoEntrare(secondo)) return { riceve: primo, entra: secondo };
+  if (!nonPuoEntrare(primo)) return { riceve: secondo, entra: primo };
+  throw new Error("Non si possono unire: il tavolo " + primo.tavolo + " " + nonPuoEntrare(primo) + " e il tavolo " + secondo.tavolo + " " + nonPuoEntrare(secondo) + ". Togli sconto o prenotazione da uno dei due, poi riprova.");
+}
+
 // Una riga del registro in parole.
 export function descrivi(e) {
   const d = datiDi(e);
@@ -894,6 +974,11 @@ export function descrivi(e) {
   if (e.tipo === "conto_aperto") return "Aperto il " + tav + " con " + (Number(d.coperti) || 0) + " coperti";
   if (e.tipo === "conto_coperti") return "Coperti del " + tav + ": da " + (d.prima == null ? "?" : d.prima) + " a " + (Number(d.coperti) || 0);
   if (e.tipo === "conto_spostato") return "Conto spostato dal tavolo " + (d.da || "?") + " al tavolo " + (d.tavolo || "?");
+  if (e.tipo === "tavoli_uniti") {
+    if (d.da_conto) return "Unito il tavolo " + (d.da_tavolo || "?") + " al tavolo " + (d.da || "?") + ": un conto solo, tavolo " + (d.tavolo || "?")
+      + " (" + (Array.isArray(d.righe) ? d.righe.length : 0) + " righe, " + (Number(d.coperti) || 0) + " coperti" + (d.valeva ? ", " + soldi(d.valeva).toFixed(2).replace(".", ",") + " €" : "") + ")";
+    return (Array.isArray(d.uniti) && d.uniti.length) ? "Uniti i tavoli: " + (d.tavolo || "?") : "Separati i tavoli " + (d.da || "?") + ": resta il tavolo " + (d.tavolo || "?");
+  }
   if (e.tipo === "conto_annullato") return "Annullato il conto del " + tav + (d.motivo ? ": " + d.motivo : "") + (d.valeva ? " (valeva " + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "");
   if (e.tipo === "comanda_inviata") {
     const righe = Array.isArray(d.righe) ? d.righe : [];

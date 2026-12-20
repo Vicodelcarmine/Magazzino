@@ -225,6 +225,9 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Tavoli da unire: quello scelto si riconosce; un tavolo grande dice con chi è unito */
+button.tavolo.scelto { border-color: var(--accento); background: #0f3527; }
+button.tavolo .unito-a { color: var(--accento); font-weight: 700; }
 /* Il cassetto contato per tagli: taglio · quanti pezzi · quanto fa */
 .tagli { display: grid; gap: .4rem; margin: .6rem 0; }
 .taglio { display: grid; grid-template-columns: 5rem 1rem 6rem 1fr; align-items: center; gap: .5rem; }

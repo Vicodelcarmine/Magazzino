@@ -15,7 +15,7 @@ const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? null : 
 export function venditeDaCassa(eventi, dal) {
   const da = tempo(dal), out = [];
   regole.conti(eventi).forEach((c) => {
-    if (c.stato === "annullato") return;
+    if (c.stato === "annullato" || c.stato === "unito") return;   // «unito»: le sue righe sono passate a un altro conto, che le scarica
     // Il pasto del personale scarica la merce ma non è una vendita: senza prezzo, così non entra nei prezzi medi.
     const personale = c.stato === "incassato" && regole.soloPersonale(c.incasso && c.incasso.pagamenti);
     c.righe.forEach((r) => {

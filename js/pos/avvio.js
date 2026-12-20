@@ -1640,13 +1640,97 @@ function tastoTurno(c) {
     h("button", { type: "button", class: "primario grande turno-" + n, onclick: () => chiamaTurno(c, n) }, "▶ Invia il " + n + "º turno"),
     h("p", { class: "nota" }, righe.map((r) => (r.qta - r.tolte) + " " + r.nome).join(", "))];
 }
-// Tocco lungo su un tavolo occupato: il turno da inviare, senza entrare nel conto.
-function foglioTurno(t, c) {
+// Tocco lungo su un tavolo occupato: il turno da inviare e ciò che si fa «al tavolo» senza entrare nel conto —
+// spostarlo, farne un tavolo grande, unirlo a un altro che paga insieme. s = la sala, coda = le carte in attesa sui lettori.
+function foglioTurno(t, c, s, coda) {
   const stato = regole.statoTurno(c);
   foglio("Tavolo " + c.tavolo,
     tastoTurno(c) || h("p", { class: "nota" }, stato === "caffe" ? "È al caffè: non c'è niente da far partire." : "Non c'è nessuna portata da far partire."),
     c.chiamate.length ? h("p", { class: "nota" }, c.chiamate.map((x) => regole.NOME_TURNO[x.portata] + " chiamata alle " + ora(x.il)).join(" · ")) : null,
-    h("div", { class: "azioni" }, h("button", { type: "button", onclick: () => { chiudiFoglio(); contoAperto = c.id; vista = "conto"; disegna(); } }, "Apri il conto")));
+    h("div", { class: "azioni colonna" },
+      h("button", { type: "button", class: "primario", onclick: () => { chiudiFoglio(); contoAperto = c.id; vista = "conto"; disegna(); } }, "Apri il conto"),
+      h("button", { type: "button", onclick: () => spostaConto(c, s) }, "↔︎ Sposta tutto su un altro tavolo"),
+      h("button", { type: "button", onclick: () => tavoloGrande(c, s) }, "➕ Unisci tavoli liberi (tavolo grande)"),
+      h("button", { type: "button", onclick: () => unisciConti(c, s, coda) }, "🔗 Unisci a un altro tavolo occupato (un conto solo)"),
+      (c.uniti || []).length ? h("button", { type: "button", onclick: () => separaTavoli(c) }, "✂︎ Libera i tavoli uniti (resta il " + (c.tavolo_solo || c.tavolo) + ")") : null));
+}
+// Tutto ciò che c'è sul tavolo passa su un tavolo libero (per esempio: comanda presa sul numero sbagliato).
+function spostaConto(c, s) {
+  const liberi = s.tavoli.filter((x) => !x.conti.length);
+  conPermesso("sposta", "Spostare il tavolo " + c.tavolo, (autorizza) => {
+    foglio("Sposta il tavolo " + c.tavolo + " su…",
+      h("p", { class: "nota" }, "Piatti, coperti e sconti passano tutti sul tavolo che scegli. Per metterlo insieme a un tavolo già occupato usa «Unisci a un altro tavolo»."),
+      liberi.length ? h("div", { class: "griglia-tavoli" }, liberi.map((x) =>
+        h("button", { type: "button", class: "tavolo libero", onclick: () =>
+          scrivi(regole.evento("conto_spostato", c.id, { tavolo_id: x.tavolo.id, tavolo: x.tavolo.nome, da_id: c.tavolo_id, da: c.tavolo }, chi, autorizza)) },
+        h("strong", {}, x.tavolo.nome), h("span", { class: "nota" }, x.tavolo.zona || "")))) : vuoto("Non ci sono tavoli liberi."));
+  });
+}
+// Tavolo grande: lo stesso conto occupa anche altri tavoli, che in sala risultano presi. Si toccano quelli da aggiungere.
+function tavoloGrande(c, s) {
+  const liberi = s.tavoli.filter((x) => !x.conti.length), scelti = new Set();
+  conPermesso("sposta", "Unire altri tavoli al tavolo " + c.tavolo, (autorizza) => {
+    const corpo = h("div", {}), errore = h("p", { class: "errore", role: "alert" });
+    const ridisegna = () => {
+      const nomi = liberi.filter((x) => scelti.has(x.tavolo.id)).map((x) => x.tavolo.nome);
+      corpo.replaceChildren(
+        h("div", { class: "griglia-tavoli" }, liberi.map((x) => h("button", { type: "button", class: "tavolo " + (scelti.has(x.tavolo.id) ? "scelto" : "libero"), "aria-pressed": scelti.has(x.tavolo.id) ? "true" : "false",
+          onclick: () => { if (scelti.has(x.tavolo.id)) scelti.delete(x.tavolo.id); else scelti.add(x.tavolo.id); errore.textContent = ""; ridisegna(); } },
+          h("strong", {}, x.tavolo.nome), h("span", { class: "nota" }, scelti.has(x.tavolo.id) ? "✓ unito" : (x.tavolo.zona || ""))))),
+        errore,
+        h("button", { type: "button", class: "primario grande", disabled: !nomi.length, onclick: () => {
+          let dati; try { dati = regole.datiUnione(c, liberi.filter((x) => scelti.has(x.tavolo.id)).map((x) => ({ id: x.tavolo.id, nome: x.tavolo.nome }))); } catch (e) { errore.textContent = e.message; return; }
+          scrivi(regole.evento("tavoli_uniti", c.id, dati, chi, autorizza)); } },
+          nomi.length ? "Unisci: diventa il tavolo " + [c.tavolo].concat(nomi).join("+") : "Tocca i tavoli da unire"));
+    };
+    ridisegna();
+    foglio("Tavolo grande · " + c.tavolo,
+      h("p", { class: "nota" }, "Tocca i tavoli liberi da unire a questo: resta un conto solo e in sala risultano tutti occupati. Poi sistema i coperti dal conto."),
+      liberi.length ? corpo : vuoto("Non ci sono tavoli liberi."));
+  });
+}
+function separaTavoli(c) {
+  conPermesso("sposta", "Liberare i tavoli uniti al tavolo " + c.tavolo, (autorizza) => {
+    let dati; try { dati = regole.datiSeparazione(c); } catch (e) { chiudiFoglio(); avviso = e.message; return disegna(); }
+    foglio("Libera i tavoli uniti",
+      h("p", { class: "nota" }, "Il conto resta tutto sul tavolo " + dati.tavolo + ": gli altri (" + c.uniti.map((x) => x.nome).join(", ") + ") tornano liberi. I piatti non si dividono."),
+      h("button", { type: "button", class: "primario grande", onclick: () => scrivi(regole.evento("tavoli_uniti", c.id, dati, chi, autorizza)) }, "Libera " + c.uniti.map((x) => x.nome).join(", ")));
+  });
+}
+// Due tavoli che pagano insieme: ciò che c'è su uno entra nel conto dell'altro. Si sceglie l'altro tavolo, poi si conferma.
+function unisciConti(c, s, coda) {
+  const altri = [];
+  s.tavoli.forEach((x) => x.conti.forEach((k) => { if (k.id !== c.id && altri.indexOf(k) < 0) altri.push(k); }));
+  s.orfani.forEach((k) => { if (k.id !== c.id && altri.indexOf(k) < 0) altri.push(k); });
+  conPermesso("sposta", "Unire il tavolo " + c.tavolo + " a un altro", (autorizza) => {
+    const conferma = (altro) => {
+      let verso, dati;
+      const impedito = (k) => { if (leggiBozza(k.id).length) return "ha una comanda scritta ma non inviata: inviala o toglila"; const q = regoleLettori.sospesi(coda || [], k); return q.inCorso.length || q.daRegistrare.length ? "ha una carta in attesa sul lettore" : ""; };
+      try {
+        verso = regole.versoFusione(c, altro);
+        const fermo = impedito(verso.entra);
+        if (fermo) throw new Error("Il tavolo " + verso.entra.tavolo + " " + fermo + ".");
+        dati = regole.datiFusione(verso.riceve, verso.entra);
+      } catch (e) { return foglio("Unisci i tavoli", h("p", { class: "errore", role: "alert" }, e.message)); }
+      const somma = cifre(verso.riceve).totale + cifre(verso.entra).totale;
+      foglio("Unisci " + verso.entra.tavolo + " e " + verso.riceve.tavolo,
+        h("ul", { class: "voci" },
+          h("li", { class: "voce" }, h("span", {}, "Tavolo " + verso.riceve.tavolo), h("strong", {}, verso.riceve.coperti + " coperti · " + euro(cifre(verso.riceve).totale))),
+          h("li", { class: "voce" }, h("span", {}, "Tavolo " + verso.entra.tavolo), h("strong", {}, verso.entra.coperti + " coperti · " + euro(cifre(verso.entra).totale))),
+          h("li", { class: "voce totale" }, h("span", {}, "Diventa il tavolo " + dati.tavolo), h("strong", {}, (verso.riceve.coperti + verso.entra.coperti) + " coperti · " + euro(somma)))),
+        h("p", { class: "nota avviso" }, "Resta un conto solo, con tutti i piatti dei due tavoli, da incassare insieme. Non si torna indietro: per dividere il pagamento si usa «Ognuno il suo» o «Alla romana» all'incasso."),
+        h("button", { type: "button", class: "primario grande", onclick: async () => {
+          // i due conti si rileggono adesso: se nel frattempo uno è stato incassato o è cambiato, non si unisce alla cieca
+          const eventi = await ctx.dati.eventiCassa(), ora2 = regole.conti(eventi);
+          let freschi; try { freschi = regole.datiFusione(ora2.get(verso.riceve.id), ora2.get(verso.entra.id)); } catch (e) { chiudiFoglio(); avviso = e.message; return disegna(); }
+          scrivi(regole.evento("tavoli_uniti", verso.riceve.id, freschi, chi, autorizza)); } }, "Unisci in un conto solo"));
+    };
+    foglio("Unisci il tavolo " + c.tavolo + " a…",
+      h("p", { class: "nota" }, "Scegli l'altro tavolo: i due diventano un conto solo, con tutto quello che c'è dentro."),
+      altri.length ? h("div", { class: "scelte" }, altri.map((k) => h("button", { type: "button", class: "riga-scelta", onclick: () => conferma(k) },
+        h("span", { class: "nome-riga" }, h("strong", {}, "Tavolo " + k.tavolo), h("span", { class: "nota" }, k.coperti + " coperti · aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?"))),
+        h("span", { class: "numero" }, euro(cifre(k).totale))))) : vuoto("Non ci sono altri tavoli occupati."));
+  });
 }
 // Un tocco apre, un tocco lungo (o il tasto destro) fa un'altra cosa. Il tocco che segue un tocco lungo non conta.
 function conToccoLungo(nodo, breve, lungo) {
@@ -1660,13 +1744,7 @@ function conToccoLungo(nodo, breve, lungo) {
 }
 
 function foglioConto(t, c, s) {
-  const liberi = s.tavoli.filter((x) => !x.conti.length);
-  const sposta = () => conPermesso("sposta", "Spostare il tavolo " + c.tavolo, (autorizza) => {
-    foglio("Sposta il tavolo " + c.tavolo + " su…", liberi.length ? h("div", { class: "griglia-tavoli" }, liberi.map((x) =>
-      h("button", { type: "button", class: "tavolo libero", onclick: () =>
-        scrivi(regole.evento("conto_spostato", c.id, { tavolo_id: x.tavolo.id, tavolo: x.tavolo.nome, da_id: c.tavolo_id, da: c.tavolo }, chi, autorizza)) },
-      h("strong", {}, x.tavolo.nome), h("span", { class: "nota" }, x.tavolo.zona || "")))) : vuoto("Non ci sono tavoli liberi."));
-  });
+  const sposta = () => spostaConto(c, s);
   const annulla = () => {
     if (c.pagamenti.length) { chiudiFoglio(); avviso = "Questo conto ha già dei pagamenti: non si può annullare. Va incassato il resto."; return disegna(); }
     const altro = h("input", { type: "text", placeholder: "oppure scrivi il motivo", "aria-label": "Motivo" });
@@ -1691,7 +1769,10 @@ function foglioConto(t, c, s) {
       h("li", { class: "voce" }, h("span", {}, "Conto"), h("strong", {}, cifre(c).totale.toFixed(2).replace(".", ",") + " € · " + (c.comande || 0) + ((c.comande || 0) === 1 ? " comanda" : " comande")))),
     h("div", { class: "azioni colonna" },
       h("button", { type: "button", onclick: () => cambiaCoperti(c) }, "👥 Cambia i coperti"),
-      h("button", { type: "button", onclick: sposta }, "↔︎ Sposta su un altro tavolo"),
+      h("button", { type: "button", onclick: sposta }, "↔︎ Sposta tutto su un altro tavolo"),
+      h("button", { type: "button", onclick: () => tavoloGrande(c, s) }, "➕ Unisci tavoli liberi (tavolo grande)"),
+      h("button", { type: "button", onclick: () => unisciConti(c, s) }, "🔗 Unisci a un altro tavolo occupato (un conto solo)"),
+      (c.uniti || []).length ? h("button", { type: "button", onclick: () => separaTavoli(c) }, "✂︎ Libera i tavoli uniti (resta il " + (c.tavolo_solo || c.tavolo) + ")") : null,
       h("button", { type: "button", class: "pericolo", onclick: annulla }, "✕ Annulla il conto")));
 }
 
@@ -2025,6 +2106,8 @@ async function vistaSala() {
       h("strong", {}, t.nome),
       occupato ? h("span", {}, "👥 " + x.conti.reduce((n, k) => n + k.coperti, 0)) : h("span", { class: "nota" }, "libero"),
       occupato ? h("span", { class: "nota" }, daQuanto(c.aperto_il) + (soldi ? " · " + soldi.toFixed(2).replace(".", ",") + " €" : "")) : (t.posti ? h("span", { class: "nota" }, t.posti + " posti") : null),
+      // un tavolo grande: su ognuno dei suoi tavoli c'è scritto con quali è unito
+      occupato && (c.uniti || []).length ? h("span", { class: "nota unito-a" }, "🔗 " + c.tavolo) : null,
       rit ? h("span", { class: "stato-turno" }, rit.testo) : NOME_STATO[stato] ? h("span", { class: "stato-turno" }, NOME_STATO[stato]) : null,
       // Chi ha uno sconto o un omaggio si vede senza aprire il tavolo: pallino nell'angolo (verde TheFork, giallo nostri),
       // lo sconto scritto (rosso dal 50% in su, giallo sotto) e i disegnini degli omaggi.
@@ -2037,7 +2120,7 @@ async function vistaSala() {
       if (x.conti.length === 1) { contoAperto = c.id; vista = "conto"; return disegna(); }
       foglio("Tavolo " + t.nome + ": " + x.conti.length + " conti", h("p", { class: "nota" }, "Questo tavolo è stato aperto due volte (da due dispositivi). Scegli il conto."),
         h("div", { class: "azioni colonna" }, x.conti.map((k) => h("button", { type: "button", onclick: () => foglioConto(t, k, s) }, k.coperti + " coperti, aperto alle " + ora(k.aperto_il) + " da " + (k.aperto_da || "?")))));
-    }, () => { if (occupato) foglioTurno(t, daChiamare); });
+    }, () => { if (occupato) foglioTurno(t, daChiamare, s, codaLettori); });
   };
   return [
     avvisiVeloci(codaLettori, eventi),
@@ -2054,7 +2137,7 @@ async function vistaSala() {
       h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
       h("span", { class: "pallino caffe" }), "al caffè",
       h("span", { class: "pallino thefork" }), "TheFork", h("span", { class: "pallino nostro" }), "prenotazione o buono nostro",
-      h("span", { class: "nota" }, " · tocco lungo sul tavolo per inviare il turno")),
+      h("span", { class: "nota" }, " · tocco lungo sul tavolo: invia il turno, sposta, unisci")),
     // Una sala che NON si sta guardando e ha tavoli aperti lampeggia e dice quanti sono: così un tavolo aperto altrove
     // (per esempio in «Asporto») non resta dimenticato. Il ritardo tiene il lampeggio a tempo quando la sala si ridisegna.
     s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => {
@@ -2104,7 +2187,7 @@ async function vistaRegistro() {
   if (sera) {
     const tavoli = regSolo ? sera.tavoli.filter((t) => t.cancellazioni) : sera.tavoli;
     const cassa = regSolo ? sera.cassa.filter((e) => registro.peso(e) === "cancellato") : sera.cassa;
-    const esito = (t) => t.stato === "incassato" ? "incassato " + (t.totale == null ? "" : euro(t.totale)) : t.stato === "annullato" ? "annullato" : "ancora aperto";
+    const esito = (t) => t.stato === "incassato" ? "incassato " + (t.totale == null ? "" : euro(t.totale)) : t.stato === "annullato" ? "annullato" : t.stato === "unito" ? "unito al tavolo " + (t.unito_in || "?") : "ancora aperto";
     return [testa,
       h("p", {}, h("button", { type: "button", onclick: () => { regSera = null; regTavolo = null; disegna(); } }, "‹ " + registro.nomeMese(mese.mese))),
       h("h3", {}, registro.nomeSera(sera.sera)),
