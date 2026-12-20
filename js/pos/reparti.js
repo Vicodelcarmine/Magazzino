@@ -150,13 +150,15 @@ export function dopoPasto(p) {
   return /caff|decaf|\bdeca\b|orzo|ginseng|cappucc|espress|macchiat|marocchin|\bthe\b|\bte\b|tisan|camomill|infus|cioccolat|\blatte\b/.test(semplice(p && p.nome)) ? "caffe" : "amaro";
 }
 export const repartoDiCaffe = (reparto) => /caff/.test(semplice(reparto)) && /amar/.test(semplice(reparto));
-// Nel reparto «Bevande»: che cos'è? Acqua naturale e gassata (due toni di azzurro), bibite e lattine, vino sfuso,
-// calici. Si guarda il nome VERO. Un'acqua che non dice niente è naturale; ciò che non è acqua né vino è una bibita.
+// Nel reparto «Bevande»: che cos'è? Acqua naturale e gassata (due toni di azzurro), bibite e lattine, vino sfuso
+// (calice di vino compreso), calici di altro. Si guarda il nome VERO. Un'acqua che non dice niente è naturale; ciò che non è acqua né vino è una bibita.
 const ORDINE_BEVANDE = ["acqua-naturale", "acqua-gassata", "lattina", "vino", "calice"];
 export function bevanda(p) {
   const n = semplice(p && p.nome);
   if (/acqua/.test(n) && !/tonica|brillante/.test(n)) return /gas|frizz|effervesc|bollicin/.test(n) && !/senza gas|non gas/.test(n) ? "acqua-gassata" : "acqua-naturale";
-  if (/calic|bicchier|flute/.test(n)) return "calice";
+  // Il calice di vino bianco o rosso esce dallo stesso bag-in-box del mezzo litro e del litro: è vino della casa, e
+  // prende il suo colore (deciso dal titolare il 20/12/2026). Il calice di prosecco no: resta un calice.
+  if (/calic|bicchier|flute/.test(n)) return /\bvin[oi]\b|bianc|ross|rosat|\brose\b/.test(n) && !/prosecc|spumant|bollicin|champagne|franciacorta/.test(n) ? "vino" : "calice";
   if (/\bvin[oi]\b|prosecco|spumante|caraffa|sfuso/.test(n)) return "vino";
   return "lattina";
 }
