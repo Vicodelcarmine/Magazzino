@@ -131,12 +131,12 @@ export async function vistaConto(env) {
     const piu = riga.qta > 1;
     // Con più porzioni uguali si lavora UNA porzione alla volta (la bufala solo su una, una alla seconda portata…):
     // quella porzione si stacca dalle altre e diventa una riga sua. «Tutte» resta a un tocco.
-    const st = { tutte: !piu, uscita: riga.uscita || 1, baby: riga.baby === true, senza: new Set((riga.senza || []).map((x) => x.id)),
+    const st = { tutte: !piu, uscita: riga.uscita || 1, baby: riga.baby === true, etti: Number(riga.etti) || 0, senza: new Set((riga.senza || []).map((x) => x.id)),
       aggiunte: new Set((riga.aggiunte || []).map((a) => a.piatto_id)) };
     const corpo = h("div", {});
     const nota = h("input", { type: "text", value: riga.nota || "", placeholder: "Nota per la cucina (ben cotta, tagliata in 8…)", "aria-label": "Nota", maxlength: "80" });
     const quante = () => (st.tutte ? riga.qta : 1);
-    const nuova = () => regole.rigaDaPiatto(piatto, { qta: quante(), uscita: st.uscita, baby: st.baby && p.baby, babyPrezzo: babyPrezzo, nota: nota.value,
+    const nuova = () => regole.rigaDaPiatto(piatto, { qta: quante(), uscita: st.uscita, baby: st.baby && p.baby, babyPrezzo: babyPrezzo, nota: nota.value, etti: st.etti,
       senza: suoi.filter((a) => st.senza.has(a.id)), aggiunte: p.aggiunte.filter((a) => st.aggiunte.has(a.id)) });
     const resto = () => (st.tutte ? bozza.filter((x) => x !== riga) : regole.staccaUna(bozza, riga));
     const spia = (acceso, testo, alTocco, classe) => h("button", { type: "button", class: "spia" + (classe ? " " + classe : "") + (acceso ? " accesa" : ""), "aria-pressed": acceso ? "true" : "false", onclick: alTocco }, testo);
@@ -175,6 +175,12 @@ export async function vistaConto(env) {
         piu ? [h("div", { class: "dose" }, spia(!st.tutte, "Solo una", () => { st.tutte = false; ridisegna(); }), spia(st.tutte, "Tutte e " + riga.qta, () => { st.tutte = true; ridisegna(); })),
           h("p", { class: "nota" }, st.tutte ? "Le modifiche valgono per tutte e " + riga.qta + "." : "Le modifiche valgono per una sola; " + (riga.qta === 2 ? "l'altra resta com'è." : "le altre " + (riga.qta - 1) + " restano come sono."))]
           : null,
+        // A peso: il peso si corregge qui di un etto alla volta (la bilancia dice sempre qualcosa di diverso).
+        st.etti > 0 ? [h("h4", {}, "Peso"), h("div", { class: "dose" },
+          h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Un etto in meno", onclick: () => { if (st.etti > 1) { st.etti -= 1; ridisegna(); } } }, "−"),
+          h("strong", { class: "quanti" }, regole.pesoInParole(st.etti)),
+          h("button", { type: "button", class: "tasto-cifra piccolo", "aria-label": "Un etto in più", onclick: () => { if (st.etti < regole.ETTI_MASSIMI) { st.etti += 1; ridisegna(); } } }, "+"),
+          h("span", { class: "nota" }, euro(Number(piatto.prezzo_listino) || 0) + " all'etto"))] : null,
         h("h4", {}, "Portata"),
         h("div", { class: "dose" }, regole.PORTATE.map((n) => spia(st.uscita === n, n + "ª", () => { st.uscita = n; ridisegna(); }, "turno-" + n))),
         p.baby ? [h("h4", {}, "Porzione"), h("div", { class: "dose" }, spia(!st.baby, "Intera", () => { st.baby = false; ridisegna(); }), spia(st.baby, "Baby", () => { st.baby = true; ridisegna(); }))] : null,
@@ -245,6 +251,27 @@ export async function vistaConto(env) {
     barra.classList.toggle("piena", pezzi > 0);
   }
 
+  // Un piatto venduto a peso (regole.aPeso: «Fiorentina all'etto»): toccandolo si sceglie quanto pesa, in etti.
+  // Un tocco sul peso lo mette nella comanda: una riga sola, «Fiorentina 1,3 kg», col prezzo già fatto.
+  function foglioPeso(p) {
+    const etto = Number(p.prezzo_listino) || 0;
+    const metti = (etti) => {
+      const n = Math.round(Number(String(etti).replace(",", ".")) || 0);
+      if (!(n > 0) || n > regole.ETTI_MASSIMI) { sbaglio.textContent = "Scrivi il peso in etti, da 1 a " + regole.ETTI_MASSIMI + " (1,3 kg = 13 etti)."; return; }
+      const r = regole.rigaDaPiatto(p, { etti: n, babyPrezzo: babyPrezzo });
+      env.chiudiFoglio(); ultima.set(p.id, regole.chiaveRiga(r)); cambiaBozza(regole.aggiungiAllaBozza(bozza, r));
+    };
+    const sbaglio = h("p", { class: "errore", role: "alert" });
+    const altro = h("input", { type: "text", inputmode: "numeric", placeholder: "altro peso, in etti", "aria-label": "Altro peso in etti", autocomplete: "off" });
+    altro.addEventListener("keydown", (ev) => { if (ev.key === "Enter") metti(altro.value); });
+    env.foglio(regole.senzaSegnoPeso(reparti.nomeCassa(p)) + " — quanto pesa?",
+      h("p", { class: "nota" }, etto > 0 ? euro(etto) + " all'etto. Tocca il peso: entra nella comanda col prezzo già fatto." : "ATTENZIONE: questo piatto non ha ancora il prezzo all'etto (lo scrive il titolare nella scheda del piatto)."),
+      h("div", { class: "griglia-peso" }, Array.from({ length: 18 }, (_, i) => i + 8).map((n) =>
+        h("button", { type: "button", class: "tasto-peso", onclick: () => metti(n) }, h("strong", {}, regole.pesoInParole(n)), h("span", { class: "nota" }, euro(etto * n))))),
+      h("div", { class: "dose" }, altro, h("button", { type: "button", class: "primario", onclick: () => metti(altro.value) }, "Metti")),
+      sbaglio);
+  }
+
   // Tocco lungo sul riquadro di un piatto (o tasto destro): si apre subito il foglio di aggiunte, ingredienti da
   // togliere, portata e nota, senza passare dalla comanda «Da inviare». Se il piatto è già nella comanda NON se ne
   // aggiunge un altro: si modifica l'ultima porzione messa (il cliente chiede l'aggiunta qualche secondo dopo che
@@ -292,6 +319,7 @@ export async function vistaConto(env) {
       const sfuso = bv === "vino" ? reparti.vino(p) : null;
       const colorato = vn || br || sp || dp || bv, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
       const oggi = p.del_giorno === true;   // del menu del giorno: verde, ovunque compaia
+      const pesato = regole.aPeso(p);       // a peso: il tocco chiede gli etti
       return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (oggi ? " del-giorno" : "") + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (sfuso ? " vino-" + sfuso : bv ? " bere-" + bv : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
         "aria-label": p.nome + (oggi ? ", menu del giorno" : "") + (quanti ? ", " + quanti + " nella comanda" : "") },
         // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
@@ -302,11 +330,11 @@ export async function vistaConto(env) {
           h("span", { class: "meno", "aria-hidden": "true" }, "−"), "×" + quanti) : null,
           stella ? h("span", { class: "stella", "aria-label": "specialità" }, "★ ") : null, reparti.nomeCassa(p)),
         // Il prezzo nel riquadro non c'è più (si vede nella comanda): resta solo l'avviso se manca del tutto.
-        p.prezzo_listino != null ? null : h("span", { class: "nota" }, "senza prezzo"),
+        p.prezzo_listino != null ? (pesato ? h("span", { class: "nota" }, "⚖ " + euro(Number(p.prezzo_listino) || 0) + "/etto") : null) : h("span", { class: "nota" }, "senza prezzo"),
         mancano ? h("span", { class: "manca-cosa" }, "manca: " + mancano.slice(0, 2).join(", ") + (mancano.length > 2 ? "…" : "")) : null),
-        () => { const r = regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }); ultima.set(p.id, regole.chiaveRiga(r)); cambiaBozza(regole.aggiungiAllaBozza(bozza, r)); },
+        () => { if (pesato) return foglioPeso(p); const r = regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }); ultima.set(p.id, regole.chiaveRiga(r)); cambiaBozza(regole.aggiungiAllaBozza(bozza, r)); },
         () => { const gia = regole.rigaDaModificare(bozza, p.id, ultima.get(p.id));
-          if (gia) modificaRiga(gia); else modificaRiga(regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }), true); });
+          if (gia) modificaRiga(gia); else if (pesato) foglioPeso(p); else modificaRiga(regole.rigaDaPiatto(p, { babyPrezzo: babyPrezzo }), true); });
     };
     // Le spine stanno in cima, a coppie: ogni tipo su una riga sua, la piccola a sinistra e la media a destra,
     // su ogni schermo. Se a un tipo manca una misura, il suo posto resta vuoto: le colonne non si sfalsano.

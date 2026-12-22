@@ -164,12 +164,37 @@ export function offerteDi(riga) { return Math.min(vive(riga), Math.max(0, Number
 export function paganti(riga) { return vive(riga) - offerteDi(riga); }
 export function totaleRiga(riga) { return soldi(prezzoPorzione(riga) * paganti(riga)); }
 
+// ----- i piatti venduti a peso (le bistecche) -----
+// Un piatto è «a peso» quando nel suo nome, o nel nome che ha in cassa, c'è scritto «all'etto» (o «/etto», «a peso»):
+// lo decide il titolare scrivendolo, senza altre impostazioni. Il suo prezzo di listino è il prezzo di UN ETTO.
+// In cassa, toccandolo, si sceglie il peso in etti: la riga è una sola («Fiorentina 1,3 kg»), col prezzo già fatto.
+const SEGNO_PESO = /\s*[(\-–]?\s*(all['’`´ ]?\s*etto|\/\s*etto|a peso)\s*\)?/i;
+export function aPeso(piatto) { return !!piatto && (SEGNO_PESO.test(String(piatto.nome_cassa || "")) || SEGNO_PESO.test(String(piatto.nome || ""))); }
+export const senzaSegnoPeso = (nome) => String(nome || "").replace(SEGNO_PESO, "").replace(/\s+/g, " ").trim();
+// 8 → «8 etti», 10 → «1 kg», 13 → «1,3 kg».
+export function pesoInParole(etti) {
+  const n = Math.round(Number(etti) || 0);
+  if (n <= 0) return "";
+  if (n < 10) return n === 1 ? "1 etto" : n + " etti";
+  return (n % 10 === 0 ? String(n / 10) : (n / 10).toFixed(1).replace(".", ",")) + " kg";
+}
+export const ETTI_MASSIMI = 99;
+
 // Una riga nuova per la bozza. babyPrezzo = quanto costa la baby rispetto al piatto intero (0,6 = il 40% in meno).
 export function rigaDaPiatto(piatto, opz) {
   const o = opz || {};
   const baby = o.baby === true;
   const listino = Number(piatto.prezzo_listino) || 0;
   const quota = Number(o.babyPrezzo) > 0 && Number(o.babyPrezzo) <= 1 ? Number(o.babyPrezzo) : 0.6;
+  // A peso: il nome porta il peso e il prezzo è etti × prezzo di un etto. La riga resta UNA (qta = quante bistecche così).
+  const etti = aPeso(piatto) ? Math.min(ETTI_MASSIMI, Math.max(0, Math.round(Number(o.etti) || 0))) : 0;
+  if (etti > 0) {
+    const peso = pesoInParole(etti);
+    return Object.assign(rigaDaPiatto(Object.assign({}, piatto, { nome: senzaSegnoPeso(piatto.nome), nome_cassa: senzaSegnoPeso(piatto.nome_cassa) }), Object.assign({}, o, { etti: 0, baby: false })), {
+      nome: (senzaSegnoPeso(piatto.nome_cassa) || senzaSegnoPeso(piatto.nome)) + " " + peso,
+      nome_intero: senzaSegnoPeso(piatto.nome) + " " + peso + " (" + listino.toFixed(2).replace(".", ",") + " €/etto)",
+      prezzo: soldi(listino * etti), etti: etti });
+  }
   return {
     // nome = quello corto della cassa (riquadri, comanda, stampa in cucina); nome_intero = quello vero, che va sul
     // preconto del cliente. Se sono uguali il secondo non si scrive.
@@ -190,7 +215,7 @@ export function rigaDaPiatto(piatto, opz) {
 // Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
 export function chiaveRiga(r) {
   return [r.piatto_id, r.baby ? "b" : "", (r.senza || []).map((x) => x.id).sort().join(","),
-    (r.aggiunte || []).map((a) => a.piatto_id).sort().join(","), r.nota || "", r.uscita || 1].join("|");
+    (r.aggiunte || []).map((a) => a.piatto_id).sort().join(","), r.nota || "", r.uscita || 1].concat(r.etti > 0 ? ["e" + r.etti] : []).join("|");
 }
 // Stacca UNA porzione da una riga che ne ha di più, per lavorarla da sola (due Margherite, la bufala solo su una;
 // oppure una subito e una alla seconda portata). Restituisce la bozza senza quella porzione.
@@ -234,12 +259,12 @@ export function variantiInParole(r) {
 }
 // I dati dell'evento «comanda inviata»: le righe ripulite, ognuna con la sua identità (ids = chi le genera).
 export function datiComanda(conto, bozza, nuovoId) {
-  const righe = (bozza || []).filter((r) => r && r.piatto_id && Number(r.qta) > 0).map((r) => ({
+  const righe = (bozza || []).filter((r) => r && r.piatto_id && Number(r.qta) > 0).map((r) => Object.assign({
     id: nuovoId(), piatto_id: r.piatto_id, nome: r.nome, nome_intero: r.nome_intero || "", categoria: r.categoria || "", prezzo: soldi(r.prezzo), qta: Math.round(Number(r.qta)),
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, nome_intero: a.nome_intero || "", prezzo: soldi(a.prezzo) })),
     nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
-  }));
+  }, Number(r.etti) > 0 ? { etti: Math.round(Number(r.etti)) } : {}));
   if (!righe.length) throw new Error("La comanda è vuota.");
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
 }

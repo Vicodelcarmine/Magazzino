@@ -850,3 +850,8 @@ body.pos .velo.largo .foglio { max-width: 68rem; }
 
 /* Il richiamo del venerdì in cima alla Home: le fatture da portare su Aruba. È un collegamento alla pagina. */
 a.richiamo-fatture { display: block; margin: 0 0 .8rem; padding: .7rem .9rem; border: 2px solid #f59e0b; border-radius: .7rem; font-weight: 700; text-decoration: none; }
+
+/* Il foglio del peso (bistecche all'etto): un tasto per peso, col prezzo già fatto sotto. */
+.griglia-peso { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .5rem; margin: .6rem 0 .9rem; }
+.tasto-peso { display: flex; flex-direction: column; align-items: center; gap: .15rem; min-height: 3.6rem; padding: .5rem .3rem; border: 2px solid #94a3b8; border-radius: .7rem; }
+.tasto-peso strong { font-size: 1.15rem; }
