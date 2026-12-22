@@ -11,6 +11,7 @@ import * as regole from "./regole.js";
 import * as stampa from "./stampa.js";
 import * as vendite from "./vendite.js";
 import * as motore from "../motore.js";
+import * as giorno from "./giorno.js";
 
 const vero = (x) => x === true || x === 1;
 const chiaveBozza = (contoId) => "pos.bozza." + contoId;
@@ -49,8 +50,20 @@ export async function vistaConto(env) {
   const { ctx, chi, conto: c } = env;
   const piatti = (await ctx.dati.piatti()).filter((p) => p.stato !== "archiviato");
   // In cassa i piatti si scelgono per reparto di cassa (vedi reparti.js): se un piatto non ne ha uno, vale la sua categoria.
-  const vendibili = piatti.filter((p) => !vero(p.aggiunta) && reparti.inCassa(p));
-  const categorie = reparti.elenco(vendibili);
+  const veri = piatti.filter((p) => !vero(p.aggiunta) && reparti.inCassa(p));
+  // Il menu del giorno (vedi giorno.js): solo nei giorni e nell'orario in cui è acceso. I suoi piatti stanno in un
+  // reparto loro, in cima, divisi come nel menu, E anche nel reparto giusto (Primi, Secondi…) con un colore loro.
+  // Se il menu non si legge, semplicemente non ci sono: la cassa lavora coi piatti di sempre.
+  let delGiorno = [];
+  try {
+    const g = await giorno.leggiGiorno(ctx.ristorante.menu_indirizzo);
+    if (giorno.acceso(g, new Date())) delGiorno = giorno.piattiDelGiorno(g, Array.from(new Set(veri.map((p) => p.categoria))));
+  } catch (e) { delGiorno = []; }
+  const vendibili = veri.concat(delGiorno);
+  const stessoNome = (n) => String(n || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const doppioni = new Set(delGiorno.filter((g) => veri.some((p) => reparti.repartoDi(p) === reparti.repartoDi(g) && stessoNome(p.nome) === stessoNome(g.nome))).map((g) => g.id));
+  const perCodice = new Map(piatti.concat(delGiorno).map((p) => [p.id, p]));
+  const categorie = (delGiorno.length ? [giorno.REPARTO] : []).concat(reparti.elenco(vendibili));
   if (categoriaScelta == null || categorie.indexOf(categoriaScelta) < 0) categoriaScelta = categorie[0] || null;
   const babyPrezzo = ctx.ristorante.baby_prezzo;
   // A quali piatti manca un ingrediente, secondo il magazzino. È un avviso (il piatto diventa rosso), non un divieto:
@@ -63,8 +76,8 @@ export async function vistaConto(env) {
       const conto = motore.prepara(await ctx.dati.perLaCassa(ctx.ristorante));
       memoMerce = { ristorante: ctx.ristorante.id, eventi: eventiVisti, quando: Date.now(),
         // anche per le aggiunte: se la bufala è finita, lo deve dire anche il riquadro «Bufala» fra le aggiunte
-        mappa: vendite.piattiSenzaMerce(conto, vendibili.concat(piatti.filter((p) => vero(p.aggiunta)))),
-        pesce: vendite.piattiDiPesce(conto, vendibili) };
+        mappa: vendite.piattiSenzaMerce(conto, veri.concat(piatti.filter((p) => vero(p.aggiunta)))),
+        pesce: vendite.piattiDiPesce(conto, veri) };
     }
     senzaMerce = memoMerce.mappa; diPesce = memoMerce.pesce || new Set();
   } catch (e) { senzaMerce = new Map(); diPesce = new Set(); }
@@ -85,6 +98,9 @@ export async function vistaConto(env) {
 
   // Ciò che si può fare a una riga: cosa togliere (gli ingredienti della distinta), se può essere baby, le aggiunte.
   async function possibilita(piatto) {
+    // Un piatto del menu del giorno non è nel magazzino: niente ricetta, quindi niente da togliere e niente baby.
+    // Restano la portata, la nota e le aggiunte della sua categoria.
+    if (piatto.del_giorno === true) return { ingredienti: [], togliibili: [], baby: false, aggiunte: aggiuntePer(piatto, piatti), gruppi: new Map() };
     const [righe, articoli, righePrep] = await Promise.all([ctx.dati.righeDi({ piatto_id: piatto.id }), ctx.dati.articoli(), ctx.dati.righePreparazioni()]);
     const perId = new Map(articoli.map((a) => [a.id, a]));
     const ingredienti = righeAperte(righe).map((r) => perId.get(r.articolo_id)).filter(Boolean);
@@ -107,7 +123,7 @@ export async function vistaConto(env) {
   // daPiatto = vero quando si arriva dal tocco lungo sul riquadro del piatto: la riga è una porzione NUOVA che nella
   // comanda non c'è ancora; ci entra solo con «Fatto» (chiudendo il foglio non succede niente).
   async function modificaRiga(riga, daPiatto) {
-    const piatto = piatti.find((p) => p.id === riga.piatto_id);
+    const piatto = perCodice.get(riga.piatto_id);
     if (!piatto) return;
     let p;
     try { p = await possibilita(piatto); } catch (e) { p = { ingredienti: [], togliibili: [], baby: false, aggiunte: [], gruppi: new Map() }; }
@@ -252,7 +268,11 @@ export async function vistaConto(env) {
   }
 
   function disegnaPiatti() {
-    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta), categoriaScelta);
+    const nelGiorno = !cerca && categoriaScelta === giorno.REPARTO;
+    // Accanto ai piatti di sempre un piatto del giorno con lo STESSO nome di uno fisso («Patate al forno») non si
+    // ripete: lì resta quello fisso, e quello del giorno, col suo prezzo, si batte dal reparto «Menu del giorno».
+    const lista = cerca ? filtra(vendibili, cerca, "").slice(0, 40) : nelGiorno ? delGiorno
+      : reparti.inOrdine(vendibili.filter((p) => reparti.repartoDi(p) === categoriaScelta && !(p.del_giorno === true && doppioni.has(p.id))), categoriaScelta);
     // Quanti ce ne sono già nella comanda da inviare, per piatto: sul telefono la comanda è nascosta dietro la barra,
     // quindi è il tasto stesso a dire «preso» (pieno, arancione) e quanti.
     const presi = new Map();
@@ -271,8 +291,9 @@ export async function vistaConto(env) {
       const bv = !cerca && reparti.repartoDiBevande(categoriaScelta) ? reparti.bevanda(p) : null;
       const sfuso = bv === "vino" ? reparti.vino(p) : null;
       const colorato = vn || br || sp || dp || bv, pesce = !colorato && diPesce.has(p.id), stella = !colorato && vero(p.speciale);
-      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (sfuso ? " vino-" + sfuso : bv ? " bere-" + bv : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
-        "aria-label": p.nome + (quanti ? ", " + quanti + " nella comanda" : "") },
+      const oggi = p.del_giorno === true;   // del menu del giorno: verde, ovunque compaia
+      return conToccoLungo(h("button", { type: "button", class: "piatto-tasto" + (oggi ? " del-giorno" : "") + (pesce ? " pesce" : "") + (stella ? " speciale" : "") + (vn ? " vino-" + vn : "") + (dp ? " dopo-" + dp : "") + (sfuso ? " vino-" + sfuso : bv ? " bere-" + bv : "") + (br ? " bottiglia spina-" + br : "") + (sp ? " spina spina-" + sp.tipo + " misura-" + sp.misura : "") + (mancano ? " manca" : "") + (quanti ? " preso" : ""),
+        "aria-label": p.nome + (oggi ? ", menu del giorno" : "") + (quanti ? ", " + quanti + " nella comanda" : "") },
         // Il bollino dice quanti ce ne sono ed è anche il tasto per toglierne uno (chi cambia idea non deve andare
         // nella comanda): il resto del riquadro continua ad aggiungere. Sta dentro il nome, a destra, e il testo gli
         // gira intorno: così il nome non si stringe più del necessario.
@@ -291,7 +312,10 @@ export async function vistaConto(env) {
     // su ogni schermo. Se a un tipo manca una misura, il suo posto resta vuoto: le colonne non si sfalsano.
     const coppie = cerca ? [] : reparti.righeSpine(lista);
     const inCoppia = new Set(coppie.reduce((tutti, r) => tutti.concat(r.filter(Boolean)), []));
-    zonaPiatti.replaceChildren(...(lista.length ? [
+    // Il reparto «Menu del giorno»: un elenco solo, nell'ordine del menu, con il titolo di ogni sezione.
+    if (nelGiorno) zonaPiatti.replaceChildren(...giorno.inSezioni(lista).reduce((tutti, s) =>
+      tutti.concat([h("p", { class: "separa-giorno" }, s.nome)], s.piatti.map(tasto)), []));
+    else zonaPiatti.replaceChildren(...(lista.length ? [
       coppie.length ? h("div", { class: "spine-coppie" }, coppie.map((r) => r.map((p) => (p ? tasto(p) : h("span", { "aria-hidden": "true" }))))) : null,
       // Il resto in due blocchi staccati: prima i piatti di terra, poi quelli di pesce sotto la loro riga. Dentro ogni
       // blocco l'ordine resta per nome; le specialità stanno nel blocco a cui appartengono, con la loro stellina.
@@ -302,7 +326,7 @@ export async function vistaConto(env) {
         return terra.map(tasto).concat(mare.length && terra.length ? [h("p", { class: "separa-pesce" }, h("span", { "aria-hidden": "true" }, "🐟 "), "Pesce")] : [], mare.map(tasto));
       })()].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
     zonaCategorie.replaceChildren(...categorie.map((k) => {
-      const a = reparti.aspetto(k);
+      const a = k === giorno.REPARTO ? { icona: "📅", colore: "#34d399" } : reparti.aspetto(k);
       return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), // il colore anche come terna «r,g,b»: serve per le velature sui dispositivi che non conoscono color-mix (iPad con iPadOS 15)
         style: "--tinta: " + a.colore + "; --tinta-rgb: " + [1, 3, 5].map((i) => parseInt(a.colore.slice(i, i + 2), 16)).join(","), "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",
         onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, h("span", { class: "icona", "aria-hidden": "true" }, a.icona), h("span", {}, k));

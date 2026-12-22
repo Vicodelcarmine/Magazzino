@@ -6,6 +6,7 @@
 // alla romana si scaricano i piatti veri, perché le righe del conto non cambiano con il modo di pagare.
 import * as regole from "./regole.js";
 import * as motore from "../motore.js";
+import { delGiorno } from "./giorno.js";
 
 const tempo = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? null : t; };
 
@@ -20,7 +21,8 @@ export function venditeDaCassa(eventi, dal) {
     const personale = c.stato === "incassato" && regole.soloPersonale(c.incasso && c.incasso.pagamenti);
     c.righe.forEach((r) => {
       const n = regole.vive(r), t = tempo(r.inviata_il);
-      if (!n || t == null || (da != null && t < da) || !r.piatto_id) return;
+      // I piatti del menu del giorno (giorno.js) non sono nel magazzino: non hanno una ricetta, non scaricano niente.
+      if (!n || t == null || (da != null && t < da) || !r.piatto_id || delGiorno(r.piatto_id)) return;
       const base = { tipo: "vendita", articolo_id: null, annulla_id: null, quantita: n, avvenuto_il: r.inviata_il, origine: "cassa", riferimento: "pos" };
       out.push(Object.assign({ id: "pos:" + r.id, piatto_id: r.piatto_id, importo_unitario: personale ? null : Number(r.prezzo) || 0,
         varianti: motore.scriviVarianti({ senza: (r.senza || []).map((x) => x.id), baby: r.baby === true }) }, base));
