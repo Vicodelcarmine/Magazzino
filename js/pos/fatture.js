@@ -197,6 +197,8 @@ export function fattura(intest, cliente, f) {
     + riga("        ", "NumeroLinea", "1") + riga("        ", "Descrizione", descrizione) + riga("        ", "Quantita", quantita.toFixed(2)) + riga("        ", "PrezzoUnitario", unitario.toFixed(8))
     + riga("        ", "PrezzoTotale", (unitario * quantita).toFixed(8)) + riga("        ", "AliquotaIVA", "10.00")
     + "      </DettaglioLinee>\n      <DatiRiepilogo>\n" + riga("        ", "AliquotaIVA", "10.00") + riga("        ", "ImponibileImporto", soldi(imponibile)) + riga("        ", "Imposta", soldi(imposta))
+    // «I» = IVA a esigibilità immediata: lo scrive anche Aruba nelle sue (visto nella FPR 3/26 di ALLEYS SRL, 22/12/2026)
+    + riga("        ", "EsigibilitaIVA", "I")
     + "      </DatiRiepilogo>\n    </DatiBeniServizi>\n    <DatiPagamento>\n" + riga("      ", "CondizioniPagamento", "TP02")
     + paga.map((p) => "      <DettaglioPagamento>\n" + riga("        ", "ModalitaPagamento", MODALITA[p.modo] || "MP08") + riga("        ", "DataScadenzaPagamento", data) + riga("        ", "ImportoPagamento", soldi(centesimi(p.importo))) + "      </DettaglioPagamento>\n").join("")
     + "    </DatiPagamento>\n  </FatturaElettronicaBody>\n</FatturaElettronica>\n";
