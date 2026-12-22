@@ -855,3 +855,7 @@ a.richiamo-fatture { display: block; margin: 0 0 .8rem; padding: .7rem .9rem; bo
 .griglia-peso { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .5rem; margin: .6rem 0 .9rem; }
 .tasto-peso { display: flex; flex-direction: column; align-items: center; gap: .15rem; min-height: 3.6rem; padding: .5rem .3rem; border: 2px solid #94a3b8; border-radius: .7rem; }
 .tasto-peso strong { font-size: 1.15rem; }
+
+/* Il QR della ricevuta della carta: su fondo bianco, grande, perché il telefono del cliente lo legga al primo colpo. */
+.ricevuta-qr { margin: .6rem 0; padding: .8rem; border: 2px solid #34d399; border-radius: .8rem; text-align: center; }
+.ricevuta-qr img.qr-ricevuta { display: block; width: 260px; max-width: 80vw; height: auto; margin: .5rem auto; padding: 12px; background: #fff; border-radius: .5rem; }

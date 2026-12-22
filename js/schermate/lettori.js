@@ -57,5 +57,5 @@ export async function pagina(ctx, ridisegna) {
     h("p", { class: "nota" }, "L'importo lo manda al lettore la centralina, il programma acceso nel locale che fa anche stampare. La chiave di SumUp sta solo nel suo file, mai qui e mai nei tablet: nel file va scritto un lettore con lo stesso nome dato qui sopra. Se il lettore è stato scollegato (per usarlo a mano dal tuo account SumUp), per tornare all'importo automatico apri il lettore qui sopra e usa «Abbina di nuovo il lettore». Se la centralina è spenta, in cassa compare «il lettore non è stato raggiunto» e si incassa a mano."),
     ultimi.length ? [h("h3", {}, "Ultimi pagamenti mandati ai lettori"), h("ul", { class: "lista" }, ultimi.map((p) => h("li", { class: "riga" + (p.stato === "errore" ? " allarme" : "") },
       h("strong", {}, euro(p.importo)), h("span", {}, p.lettore + " · " + p.descrizione), h("span", { class: "bollo " + (BOLLI[p.stato] || ["", ""])[1] }, (BOLLI[p.stato] || [p.stato])[0]),
-      h("span", { class: "numero" }, quando(p.creato_il)), p.esito ? h("span", { class: "nota" }, p.esito) : null)))] : null);
+      h("span", { class: "numero" }, quando(p.creato_il)), p.esito ? h("span", { class: "nota" }, regole.ricevutaDi(p) ? "📱 ricevuta disponibile in cassa" : p.esito) : null)))] : null);
 }

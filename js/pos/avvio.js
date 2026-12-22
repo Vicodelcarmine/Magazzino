@@ -23,6 +23,7 @@ import * as fiscale from "./fiscale.js";
 import * as fatture from "./fatture.js";
 import * as cruscotto from "./cruscotto.js";
 import * as registro from "./registro.js";
+import { immagineQR } from "../qr.js";
 
 const radice = document.getElementById("app");
 try { applicaSfondo(sfondoScelto()); } catch (e) { /* resta lo sfondo di serie */ }
@@ -1059,6 +1060,19 @@ function disegnaIncasso(c0, autorizza, opz) {
       h("button", { type: "button", disabled: S.lavoro, onclick: () => rifaiScontrino(scontrino, parte) }, "Riprova"));
     return h("span", { class: "esito" }, h("button", { type: "button", disabled: S.lavoro, onclick: () => rifaiScontrino(scontrino, parte) }, "🧾 Fai lo scontrino"));
   }
+  // Le ricevute delle carte passate sul lettore per questo conto: un tasto ciascuna, che apre il QR qui dentro.
+  let ricevute = [], qrAperto = null;
+  const leggiRicevute = async (coda) => {
+    try { const nuove = regoleLettori.ricevuteDelConto(coda || await ctx.dati.pagamenti(true), contoId);
+      if (nuove.length !== ricevute.length) { ricevute = nuove; return true; } } catch (e) { /* senza ricevute */ }
+    return false;
+  };
+  function rigaRicevute() {
+    if (!ricevute.length) return null;
+    if (qrAperto) return riquadroQR(qrAperto, () => { qrAperto = null; ridisegna(); });
+    return h("div", { class: "esito-fattura" }, ricevute.map((r) => h("button", { type: "button", onclick: () => { qrAperto = r; if (uscita) { clearTimeout(uscita); uscita = null; } ridisegna(); } },
+      "📱 Ricevuta carta" + (ricevute.length > 1 ? " " + euro(r.importo) : ""))));
+  }
   function pagamentiFatti() {
     const fatti = fiscale.pagamentiDi(c);
     if (!fatti.length && !S.attese.size && !S.falliti.length) return null;
@@ -1171,25 +1185,25 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("p", { class: "tutto-pagato" }, "✓ Tutto pagato", h("span", {}, euro(k.totale))),
         rigaResto(),
         S.errore ? h("p", { class: "errore", role: "alert" }, S.errore) : null,
-        pagamentiFatti(),
+        pagamentiFatti(), rigaRicevute(),
         rigaFattura(),
         scontriniAPosto ? null : h("p", { class: "nota" }, "Il tavolo è chiuso: puoi tornare in sala anche adesso. Lo scontrino che manca lo ritrovi in sala, in alto.")));
       metti(fondo, h("button", { type: "button", class: "primario grande", onclick: esci }, "Torna in sala"));
       // Tutto a posto: si torna in sala da soli. Se c'è un resto da dare no: deve restare scritto finché serve.
       // …e nemmeno se c'è una fattura da mandare (o appena mandata: l'esito deve restare da leggere).
-      if (scontriniAPosto && !S.resto && !S.errore && !S.attese.size && !S.falliti.length && !fatturaDaMandare() && !S.fatturaEsito && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
+      if (scontriniAPosto && !S.resto && !S.errore && !S.attese.size && !S.falliti.length && !fatturaDaMandare() && !S.fatturaEsito && !qrAperto && !uscita) uscita = setTimeout(() => { if (foglioAperto === mio) esci(); }, 2500);
       return;
     }
     metti(corpo, 
       S.detto ? h("p", { class: "nota detto" }, "✓ " + S.detto) : null,
       rigaResto(),
       regole.turnoDaChiamare(c) ? h("p", { class: "nota avviso" }, "Attenzione: questo tavolo ha ancora la " + regole.NOME_TURNO[regole.turnoDaChiamare(c)] + " da far partire.") : null,
-      !(resta() > 0) ? [h("p", { class: "nota" }, "Su questo conto non resta niente da pagare."), pagamentiFatti()] : [
+      !(resta() > 0) ? [h("p", { class: "nota" }, "Su questo conto non resta niente da pagare."), pagamentiFatti(), rigaRicevute()] : [
         h("div", { class: "dose paga-schede" }, spia(S.scheda === "tutto", c.pagato ? "Tutto il resto" : "Tutto insieme", () => { S.scheda = "tutto"; ridisegna(); }),
           spia(S.scheda === "romana", "Alla romana" + (c.divisione ? " · " + c.divisione.quote : ""), () => { S.scheda = "romana"; ridisegna(); }),
           spia(S.scheda === "righe", "Ognuno il suo", () => { S.scheda = "righe"; ridisegna(); }, !aRighe), spia(S.scheda === "libero", "Un importo", () => { S.scheda = "libero"; ridisegna(); })),
         h("div", { class: "paga-griglia" },
-          h("div", { class: "paga-chi" }, h("h4", {}, "1 · Chi paga adesso"), chiPaga(), pagamentiFatti()),
+          h("div", { class: "paga-chi" }, h("h4", {}, "1 · Chi paga adesso"), chiPaga(), pagamentiFatti(), rigaRicevute()),
           h("div", { class: "paga-come" }, h("h4", {}, "2 · Come paga"), comePaga(),
             // Alla romana, con lo scontrino acceso: uno per ogni pagamento (parte da solo) oppure uno solo alla fine.
             conFiscale && c.divisione ? h("div", { class: "paga-scontrino" }, h("p", { class: "nota" }, "🧾 Scontrino"),
@@ -1224,6 +1238,7 @@ function disegnaIncasso(c0, autorizza, opz) {
               await scontrinoDaSolo(); }
             else if (f) c = f;
             S.attese.delete(x[0]);
+            await leggiRicevute(coda);
             if (!S.attese.size && /carta in attesa|ultima quota/.test(S.errore)) S.errore = "";   // l'avviso «aspetta la carta» non serve più
           } else if (riga.stato === "rifiutato" || riga.stato === "errore") { S.falliti.push({ importo: x[1].importo, esito: riga.esito || "" }); S.attese.delete(x[0]); }
         }
@@ -1242,6 +1257,8 @@ function disegnaIncasso(c0, autorizza, opz) {
   ridisegna();
   const orologio = setInterval(giro, 1500);
   giro();
+  // le ricevute delle carte già passate per questo conto (riaprendo la finestra, o da un altro tablet)
+  leggiRicevute().then((cambiate) => { if (cambiate && foglioAperto === mio) ridisegna(); });
   // se Aruba è collegata, a conto chiuso compare il tasto per mandare la fattura
   guardaAruba().then((si) => { if (si && foglioAperto === mio) ridisegna(); });
 }
@@ -1732,6 +1749,31 @@ function unisciConti(c, s, coda) {
         h("span", { class: "numero" }, euro(cifre(k).totale))))) : vuoto("Non ci sono altri tavoli occupati."));
   });
 }
+// Il QR della ricevuta di una carta (vedi lettori.js: ricevutaDi): grande, bianco, da far inquadrare al cliente.
+function riquadroQR(r, chiudi) {
+  let figura;
+  try { figura = h("img", { class: "qr-ricevuta", src: immagineQR(r.indirizzo), alt: "QR della ricevuta", width: "260", height: "260" }); }
+  catch (e) { figura = h("p", { class: "errore" }, "Non riesco a disegnare il QR di questa ricevuta."); }
+  return h("div", { class: "ricevuta-qr" },
+    h("p", {}, h("strong", {}, "📱 Ricevuta della carta · " + euro(r.importo)), h("span", { class: "nota" }, (r.descrizione ? " · " + r.descrizione : "") + (r.il ? " · " + ora(r.il) : ""))),
+    figura,
+    h("p", { class: "nota" }, "Fai inquadrare il QR al cliente con la fotocamera del telefono: gli si apre la ricevuta del pagamento."),
+    chiudi ? h("button", { type: "button", onclick: chiudi }, "Chiudi il QR") : null);
+}
+// Le ricevute delle carte delle ultime ore: per darne una a un cliente dopo che il tavolo è stato chiuso.
+async function foglioRicevute() {
+  let lista = [];
+  try { lista = regoleLettori.ricevuteRecenti(await ctx.dati.pagamenti(true), Date.now(), 18); } catch (e) { lista = []; }
+  const corpo = h("div", {});
+  const mostra = (scelta) => corpo.replaceChildren(...(scelta ? [riquadroQR(scelta, () => mostra(null))]
+    : lista.length ? [h("ul", { class: "lista" }, lista.slice(0, 40).map((r) => h("li", { class: "riga" },
+        h("strong", {}, euro(r.importo)), h("span", {}, r.descrizione || "Carta"), h("span", { class: "nota" }, ora(r.il) + (r.lettore ? " · " + r.lettore : "")),
+        h("button", { type: "button", class: "primario", onclick: () => mostra(r) }, "📱 Mostra il QR"))))]
+      : [vuoto("Nessuna ricevuta nelle ultime ore. Compaiono qui le carte passate sul lettore che prende l'importo dalla cassa.")]));
+  mostra(null);
+  foglio("Ricevute delle carte", corpo);
+}
+
 // Un tocco apre, un tocco lungo (o il tasto destro) fa un'altra cosa. Il tocco che segue un tocco lungo non conta.
 function conToccoLungo(nodo, breve, lungo) {
   let timer = null, fatto = false;
@@ -1854,6 +1896,7 @@ async function foglioCassa() {
       // Anche un pasto del personale si deve poter annullare: non è un incasso (r.conti non lo conta), ma il tavolo è chiuso lo stesso.
       vede && giornata.incassati(eventi, g.da, adesso).length ? h("button", { type: "button", onclick: foglioIncassati }, "↩︎ Annulla un incasso sbagliato") : null,
       fiscale.acceso(ctx.ristorante) && r.conti ? h("button", { type: "button", onclick: foglioScontriniDiOggi }, "🧾 Scontrini di oggi") : null,
+      h("button", { type: "button", onclick: foglioRicevute }, "📱 Ricevute delle carte"),
       fiscale.acceso(ctx.ristorante) && vede ? h("button", { type: "button", onclick: () => chiusuraFiscale() }, "🧾 Chiusura fiscale del registratore") : null,
       g.apertura ? null : h("button", { type: "button", class: "primario", onclick: apriCassa }, "🔓 Apri la cassa"),
       h("button", { type: "button", onclick: movimentoCassetto }, "↕︎ Soldi tolti o messi nel cassetto"),

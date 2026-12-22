@@ -79,3 +79,24 @@ export function sospesi(coda, conto) {
   return { inCorso: sue.filter((p) => p.stato === "da_inviare" || p.stato === "sul_lettore"),
     daRegistrare: sue.filter((p) => p.stato === "pagato" && !gia.has(p.id)) };
 }
+
+// ----- la ricevuta della carta -----
+// Comandato dalla cassa, il Solo non mostra più al cliente il QR della ricevuta. La centralina, quando il pagamento
+// è «pagato», scrive nell'esito «ricevuta=<indirizzo>»: l'indirizzo pubblico della ricevuta su SumUp. La cassa ne fa
+// un QR da far inquadrare al cliente. Si accetta SOLO un indirizzo di SumUp: qualunque altra cosa non diventa un QR.
+const RICEVUTA = /^ricevuta=(https:\/\/receipts(?:-ng)?\.sumup\.com\/[^\s"'<>]{1,260})$/;
+export function ricevutaDi(riga) {
+  const m = riga && riga.stato === "pagato" ? RICEVUTA.exec(String(riga.esito || "").trim()) : null;
+  return m ? m[1] : "";
+}
+// Le ricevute delle carte passate per un conto, nell'ordine in cui sono state pagate.
+export function ricevuteDelConto(coda, contoId) {
+  return (coda || []).filter((p) => p && p.conto_id === contoId && ricevutaDi(p)).sort((a, b) => String(a.creato_il || "").localeCompare(String(b.creato_il || "")))
+    .map((p) => ({ id: p.id, importo: Number(p.importo) || 0, indirizzo: ricevutaDi(p), il: p.aggiornato_il || p.creato_il || "", descrizione: p.descrizione || "", lettore: p.lettore || "" }));
+}
+// Le ultime ricevute (per ritrovarne una dopo che il tavolo è stato chiuso): le più recenti in cima, non più vecchie di «ore».
+export function ricevuteRecenti(coda, adesso, ore) {
+  const da = (Number(adesso) || Date.now()) - (Number(ore) || 18) * 3600000;
+  return (coda || []).filter((p) => p && ricevutaDi(p) && Date.parse(p.creato_il || "") >= da).sort((a, b) => String(b.creato_il || "").localeCompare(String(a.creato_il || "")))
+    .map((p) => ({ id: p.id, importo: Number(p.importo) || 0, indirizzo: ricevutaDi(p), il: p.aggiornato_il || p.creato_il || "", descrizione: p.descrizione || "", lettore: p.lettore || "" }));
+}
