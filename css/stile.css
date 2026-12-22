@@ -847,3 +847,6 @@ body.pos .velo.largo .foglio { max-width: 68rem; }
 /* L'offerto dal titolare: dentro i contanti, ma in evidenza. */
 .voce.offerto, .voce.offerto strong { color: var(--giallo); }
 .bollo.offerto { background: #3a2f0c; border-color: var(--giallo); color: var(--giallo); }
+
+/* Il richiamo del venerdì in cima alla Home: le fatture da portare su Aruba. È un collegamento alla pagina. */
+a.richiamo-fatture { display: block; margin: 0 0 .8rem; padding: .7rem .9rem; border: 2px solid #f59e0b; border-radius: .7rem; font-weight: 700; text-decoration: none; }

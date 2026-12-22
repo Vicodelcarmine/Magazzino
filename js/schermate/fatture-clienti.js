@@ -3,7 +3,7 @@
 //    a che punto è (consegnata, scartata…). Nome utente e password di Aruba si scrivono qui e non si rileggono più;
 //  - senza: si scarica il file (XML) e lo si carica a mano nel pannello di Aruba, come prima.
 // Tutto il resto sta nel registro della cassa (vedi pos/fatture.js).
-import { h, vuoto } from "../dom.js";
+import { h, vuoto, conConferma } from "../dom.js";
 import { euro } from "../numeri.js";
 import * as fatture from "../pos/fatture.js";
 
@@ -16,6 +16,27 @@ function scarica(nome, testo) {
   const a = h("a", { href: url, download: nome, style: "display:none" });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// Tutte insieme. Dove il browser lo permette (Edge e Chrome sul computer) si sceglie UNA cartella e i file finiscono
+// lì dentro: è la «cartella per Aruba», da cui poi si trascinano tutti nel suo pannello. Altrove (Safari, tablet)
+// scendono uno dopo l'altro nella cartella Download. Rende { dove, quanti }; null = l'utente ha chiuso la scelta.
+async function scaricaTutte(file) {
+  if (typeof window.showDirectoryPicker === "function") {
+    let cartella;
+    try { cartella = await window.showDirectoryPicker({ id: "fatture-aruba", mode: "readwrite", startIn: "downloads" }); }
+    catch (e) { if (e && e.name === "AbortError") return null; cartella = null; }
+    if (cartella) {
+      for (const f of file) {
+        const w = await (await cartella.getFileHandle(f.file, { create: true })).createWritable();
+        await w.write(new Blob([f.xml], { type: "application/xml" }));
+        await w.close();
+      }
+      return { dove: "nella cartella «" + cartella.name + "»", quanti: file.length };
+    }
+  }
+  for (const f of file) { scarica(f.file, f.xml); await new Promise((r) => setTimeout(r, 400)); }
+  return { dove: "nella cartella Download", quanti: file.length };
 }
 
 // Cosa c'è aperto nella pagina: resta fra un ridisegno e l'altro.
@@ -231,10 +252,49 @@ export async function pagina(ctx, ridisegna) {
       f.fatta ? h("span", { class: "bollo attivo" }, f.fatta.a_mano ? "fatta a mano" : "n. " + f.fatta.numero)
         : h("span", { class: "bollo da_completare" }, !f.cliente ? "mancano i dati" : (manca.length ? "dati da completare" : "pronta")),
       inAruba ? h("span", { class: "bollo " + inAruba.classe, title: inAruba.dettaglio || "" }, "Aruba: " + inAruba.testo) : (f.fatta && f.fatta.file ? h("span", { class: "nota" }, f.fatta.file) : null),
+      // senza collegamento: il file va portato su Aruba a mano, e qui si vede se è già stato fatto
+      !collegata && !inAruba && f.fatta && !f.fatta.a_mano && !f.fatta.aruba && f.fatta.numero
+        ? (f.fatta.caricata ? h("span", { class: "bollo attivo" }, "caricata su Aruba") : h("span", { class: "bollo da_completare" }, "da caricare su Aruba")) : null,
       inAruba && inAruba.classe === "rifiutato" && inAruba.dettaglio ? h("span", { class: "nota avviso" }, inAruba.dettaglio) : null,
       h("button", { type: "button", class: f.fatta && !(inAruba && inAruba.rimandabile) ? "leggero" : "primario", onclick: () => { aperta = f.conto_id; ridisegna(); } }, inAruba && inAruba.rimandabile ? "Correggi e rimanda" : (f.fatta ? "Riapri" : "Prepara")),
+      !collegata && !inAruba && f.fatta && !f.fatta.a_mano && !f.fatta.aruba && f.fatta.numero ? h("button", { type: "button", class: "leggero", onclick: async (ev) => { ev.currentTarget.disabled = true;
+        try { await scrivi("fattura_caricata", f.conto_id, { tavolo: f.tavolo, numero: f.fatta.numero, caricata: !f.fatta.caricata }); ridisegna(); } catch (e) { errore.textContent = (e && e.message) || "Non salvato."; } } },
+        f.fatta.caricata ? "Non è su Aruba" : "È già su Aruba") : null,
       f.fatta && !partita ? h("button", { type: "button", class: "leggero", onclick: async (ev) => { ev.currentTarget.disabled = true; try { await scrivi("fattura_non_fatta", f.conto_id, { tavolo: f.tavolo }); detto = "Rimessa fra quelle da fare."; ridisegna(); } catch (e) { errore.textContent = (e && e.message) || "Non salvato."; } } }, "Non è stata fatta") : null);
   };
+  // ----- tutte insieme: i file ancora da portare su Aruba -----
+  const attesa = collegata ? [] : fatture.daCaricare(lista);
+  function daCaricareInsieme() {
+    const sbaglio = h("p", { class: "errore", role: "alert" });
+    const tutte = async (ev) => {
+      sbaglio.textContent = "";
+      if (!intest) { sbaglio.textContent = "Prima scrivi i tuoi dati (in alto, «I tuoi dati in fattura»)."; return; }
+      const file = [], rotte = [];
+      attesa.forEach((f) => { const r = fatture.rifaiFile(intest, f); if (r.errori) rotte.push("n. " + f.fatta.numero + " (" + r.errori.join(" ") + ")"); else file.push(r); });
+      if (rotte.length) { sbaglio.textContent = "Non riesco a rifare il file di: " + rotte.join("; ") + ". Riaprila qui sotto e sistemala."; return; }
+      const tasto = ev.currentTarget; tasto.disabled = true;
+      try {
+        const r = await scaricaTutte(file);
+        if (r) { detto = r.quanti + (r.quanti === 1 ? " file è" : " file sono") + " " + r.dove + ": trascinali tutti insieme su Aruba, in «Carica fattura». Quando Aruba li ha presi, premi «Le ho caricate su Aruba»."; ridisegna(); return; }
+      } catch (e) { sbaglio.textContent = "Non sono riuscito a scrivere i file (" + ((e && e.message) || "errore") + ")."; }
+      tasto.disabled = false;
+    };
+    const caricate = async () => {
+      try {
+        for (const f of attesa) await scrivi("fattura_caricata", f.conto_id, { tavolo: f.tavolo, numero: f.fatta.numero });
+        detto = (attesa.length === 1 ? "Segnata come caricata" : "Segnate come caricate") + " su Aruba: " + attesa.map((f) => f.fatta.numero).join(", ") + ".";
+      } catch (e) { errore.textContent = (e && e.message) || "Non salvato."; }
+      ridisegna();
+    };
+    return h("div", { class: "scheda fattura-scheda" },
+      h("h3", {}, "Da caricare su Aruba · " + attesa.length),
+      (() => { const p = fatture.promemoriaCarico(lista, new Date()); return p && p.dovuto ? h("p", { class: "nota avviso", role: "alert" }, p.testo + ".") : h("p", { class: "nota" }, "Il promemoria arriva ogni venerdì a mezzogiorno, qui e in cima alla Home."); })(),
+      h("p", { class: "nota" }, "Fatture già fatte da qui e non ancora portate su Aruba: " + attesa.map((f) => "n. " + f.fatta.numero + " (" + euro(f.importo) + ")").join(", ") + ". Vanno trasmesse entro 12 giorni dalla data del conto."),
+      sbaglio,
+      h("div", { class: "azioni" },
+        h("button", { type: "button", class: "primario", onclick: tutte }, "⬇ Scarica tutte (" + attesa.length + ")"),
+        conConferma("Le ho caricate su Aruba", attesa.length === 1 ? "Sì, è su Aruba" : "Sì, tutte e " + attesa.length + " sono su Aruba", caricate, "")));
+  }
   const inLavoro = aperta ? lista.find((f) => f.conto_id === aperta) : null;
   // le fatture tornate indietro (scartate, respinte, incerte) stanno in cima: sono quelle da guardare
   const tornate = lista.filter((f) => { const s = fatture.statoAruba(mandate.get(String(f.conto_id))); return !!(s && s.rimandabile); });
@@ -248,9 +308,10 @@ export async function pagina(ctx, ridisegna) {
     !intest || vediMiei ? mieiDati() : null,
     aruba && vediAruba ? collegamento() : null,
     inLavoro ? scheda(inLavoro) : null,
+    attesa.length ? daCaricareInsieme() : null,
     h("h3", {}, "Da fare" + (daFare.length ? " · " + daFare.length : "")),
     daFare.length ? h("ul", { class: "lista" }, daFare.map(riga)) : vuoto("Nessuna fattura da fare. Compaiono qui i conti pagati in cassa con «Con fattura: niente scontrino»."),
     fatte.length ? [h("h3", {}, "Fatte"), h("ul", { class: "lista" }, fatte.slice(0, 60).map(riga))] : null,
     h("p", { class: "nota" }, collegata ? "Le fatture partono da qui verso Aruba, che le firma e le manda all'Agenzia. Lo stato si aggiorna aprendo questa pagina."
-      : (senzaAruba || "Aruba non è collegata: il file scaricato va caricato a mano nel suo pannello. Con «Collega Aruba», in alto, le fatture partono da qui.")));
+      : (senzaAruba || "I file scaricati vanno caricati a mano nel pannello di Aruba («Carica fattura», anche tutti insieme). Il promemoria arriva ogni venerdì a mezzogiorno.")));
 }

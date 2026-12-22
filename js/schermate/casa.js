@@ -5,6 +5,7 @@ import * as motore from "../motore.js";
 import { inRitardo } from "../ordini.js";
 import { SFONDI, sfondoScelto, scegliSfondo } from "../sfondo.js";
 import { novitaMenu } from "./menu.js";
+import * as fattureClienti from "../pos/fatture.js";
 
 const LAVORO = [
   ["magazzino", "📦", "Magazzino", "quanta merce c'è"],
@@ -27,7 +28,7 @@ const CASSA_NUOVA = [
   ["registratore", "🧾", "Registratore", "scontrino fiscale"],
   ["dispositivi", "📱", "Dispositivi", "tablet collegati alla cassa"],
   ["giornate", "💰", "Giornate", "aperture, chiusure, contanti"],
-  ["fatture-clienti", "📄", "Fatture ai clienti", "l'invio ad Aruba"],
+  ["fatture-clienti", "📄", "Fatture ai clienti", "i file da caricare su Aruba"],
   ["cruscotto", "📊", "Incasso al cruscotto", "la sera alla dashboard"],
 ];
 const ANAGRAFICA = [
@@ -75,11 +76,23 @@ export async function pagina(ctx) {
     const dalMenu = await novitaMenu(ctx);
     if (dalMenu) { segni.piatti = ["da_completare", dalMenu + " novità dal menu"]; collegaMenu = true; }
   } catch (e) { /* i riquadri restano senza numeri */ }
+  // Le fatture ai clienti da portare su Aruba: il venerdì a mezzogiorno diventa un richiamo in cima alla Home.
+  let richiamo = null;
+  if (ctx.titolare) {
+    try {
+      const eventi = await ctx.dati.eventiCassa();
+      let collegata = false;
+      try { collegata = !!((await ctx.dati.arubaStato()) || {}).collegato; } catch (e) { collegata = false; }
+      const p = collegata ? null : fattureClienti.promemoriaCarico(fattureClienti.daFatturare(eventi), new Date());
+      if (p) { segni["fatture-clienti"] = [p.dovuto ? "rifiutato" : "da_completare", p.quante + " da caricare"]; if (p.dovuto) richiamo = p.testo; }
+    } catch (e) { /* niente richiamo */ }
+  }
 
   const riquadro = (v) => h("a", { class: "reparto-icona pagina-" + v[0] + (segni[v[0]] && segni[v[0]][0] === "rifiutato" && v[0] === "ordini" ? " allarme" : ""), href: v[0] === "pos" ? "pos.html" : "#/" + (v[0] === "piatti" && collegaMenu ? "allinea-menu" : v[0]) },
     h("span", { class: "icona" }, v[1]), h("strong", {}, v[2]), h("span", { class: "nota" }, v[3]),
     segni[v[0]] ? h("span", { class: "bollo " + segni[v[0]][0] }, segni[v[0]][1]) : null);
   return h("section", { class: "casa" },
+    richiamo ? h("a", { class: "nota avviso richiamo-fatture", role: "alert", href: "#/fatture-clienti" }, richiamo + ". Tocca qui per scaricarle tutte.") : null,
     h("div", { class: "griglia-reparti" }, LAVORO.map(riquadro)),
     ctx.titolare ? [h("h3", {}, "Cassa nuova"), h("div", { class: "griglia-reparti" }, CASSA_NUOVA.map(riquadro))] : null,
     h("h3", {}, "Anagrafica"),

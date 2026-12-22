@@ -139,6 +139,7 @@ export const EVENTI = {
   fattura_cliente: "Dati del cliente per la fattura",
   fattura_fatta: "Fattura fatta",
   fattura_non_fatta: "Fattura da rifare",
+  fattura_caricata: "Fattura caricata su Aruba",
   fattura_intestazione: "Dati di chi emette le fatture",
 };
 
@@ -408,8 +409,12 @@ function contiDi(righeInOrdine) {
     }
     // La fattura si sistema anche a conto chiuso (i dati del cliente arrivano spesso dopo, dal magazzino).
     if (e.tipo === "fattura_cliente") { c.fatturaCliente = d.cliente && typeof d.cliente === "object" ? d.cliente : null; return; }
-    if (e.tipo === "fattura_fatta") { c.fattura = { numero: d.numero || "", data: d.data || "", file: d.file || "", a_mano: d.a_mano === true, aruba: d.aruba === true, il: e.avvenuto_il, da: e.persona_nome || "" }; if (d.cliente && typeof d.cliente === "object") c.fatturaCliente = d.cliente; return; }
+    if (e.tipo === "fattura_fatta") { c.fattura = { numero: d.numero || "", data: d.data || "", file: d.file || "", a_mano: d.a_mano === true, aruba: d.aruba === true, il: e.avvenuto_il, da: e.persona_nome || "",
+      // per rifare lo stesso file quando si scaricano tutte insieme; caricata = quando è stata portata su Aruba a mano
+      descrizione: d.descrizione || "", quantita: Number(d.quantita) || 0, caricata: null }; if (d.cliente && typeof d.cliente === "object") c.fatturaCliente = d.cliente; return; }
     if (e.tipo === "fattura_non_fatta") { c.fattura = null; return; }
+    // «L'ho caricata su Aruba» (il file scaricato e portato a mano nel suo pannello). caricata: false la rimette da caricare.
+    if (e.tipo === "fattura_caricata") { if (c.fattura) c.fattura.caricata = d.caricata === false ? null : e.avvenuto_il; return; }
     if (c.stato !== "aperto") return;                 // su un conto già finito non succede più niente
     if (e.tipo === "conto_coperti") c.coperti = Number(d.coperti) || 0;
     else if (e.tipo === "conto_spostato") { c.tavolo_id = d.tavolo_id || null; c.tavolo = d.tavolo || ""; c.tavolo_solo = c.tavolo; c.uniti = []; }
@@ -998,6 +1003,7 @@ export function descrivi(e) {
   if (e.tipo === "fattura_cliente") return "Fattura del " + tav + ": intestata a " + ((d.cliente && d.cliente.nome) || "?");
   if (e.tipo === "fattura_fatta") return d.a_mano ? "Fattura del " + tav + " segnata come già fatta a mano" : "Fattura " + (d.numero || "") + " del " + tav + (d.importo ? " (" + euroTesto(d.importo) + ")" : "") + ": file preparato";
   if (e.tipo === "fattura_non_fatta") return "Fattura del " + tav + " rimessa fra quelle da fare";
+  if (e.tipo === "fattura_caricata") return "Fattura " + (d.numero || "") + " del " + tav + (d.caricata === false ? " rimessa fra quelle da caricare su Aruba" : " segnata come caricata su Aruba");
   if (e.tipo === "prenotazione_tolta") return "Tolta la prenotazione dal " + tav + (d.nome ? ": " + d.nome : "") + " (abbinata per sbaglio)";
   if (e.tipo === "buono_usato") return "Usato sul " + tav + (d.tipo === "club" ? " il premio " : " il buono ") + (d.codice || "") + (d.testo ? ": " + d.testo : "");
   if (e.tipo === "abbuono_messo") return "Abbuono sul " + tav + ": − " + euroTesto(d.importo) + (d.dopo ? " (da " + euroTesto(d.prima) + " a " + euroTesto(d.dopo) + ")" : "");

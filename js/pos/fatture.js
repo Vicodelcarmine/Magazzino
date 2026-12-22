@@ -139,6 +139,40 @@ export function daFatturare(eventi) {
   });
   return out.sort((a, b) => String(b.il).localeCompare(String(a.il)));
 }
+// ----- il carico a mano su Aruba, tutte insieme -----
+// Le fatture fatte da qui (col loro file) e non ancora portate su Aruba: le più vecchie prima, come vanno caricate.
+// Non ci sono quelle segnate «fatta a mano» (non hanno un file nostro) né quelle partite col collegamento diretto.
+export function daCaricare(lista) {
+  return (lista || []).filter((f) => f.fatta && !f.fatta.a_mano && !f.fatta.aruba && f.fatta.numero && !f.fatta.caricata)
+    .sort((a, b) => String(a.fatta.il || "").localeCompare(String(b.fatta.il || "")));
+}
+// Il promemoria del carico: OGNI VENERDÌ A MEZZOGIORNO le fatture fatte fino a quel momento vanno portate su Aruba,
+// e il promemoria resta finché non sono segnate come caricate. Quelle fatte dopo aspettano il venerdì seguente,
+// a meno che non stiano per scadere: la legge dà 12 giorni dalla data della fattura, e a 3 dalla fine si avvisa comunque.
+// null = niente da caricare. { quante, dovuto, scadeFra (giorni che restano alla più vecchia), testo }.
+export const GIORNI_PER_TRASMETTERE = 12;
+export function promemoriaCarico(lista, adesso) {
+  const attesa = daCaricare(lista);
+  if (!attesa.length) return null;
+  const ora = adesso instanceof Date ? adesso : new Date(adesso || Date.now());
+  const venerdi = new Date(ora); venerdi.setHours(12, 0, 0, 0);
+  venerdi.setDate(venerdi.getDate() - ((venerdi.getDay() + 2) % 7));      // il venerdì di questa settimana (o oggi)…
+  if (venerdi > ora) venerdi.setDate(venerdi.getDate() - 7);               // …l'ultimo mezzogiorno di venerdì già passato
+  const delVenerdi = attesa.filter((f) => { const t = Date.parse(f.fatta.il); return !Number.isNaN(t) && t <= venerdi.getTime(); }).length;
+  const restano = attesa.map((f) => { const t = Date.parse(String(f.fatta.data || "") + "T00:00:00"); return Number.isNaN(t) ? GIORNI_PER_TRASMETTERE : GIORNI_PER_TRASMETTERE - Math.floor((ora.getTime() - t) / 86400000); });
+  const scadeFra = Math.min.apply(null, restano), urgente = scadeFra <= 3;
+  const quante = attesa.length === 1 ? "1 fattura" : attesa.length + " fatture";
+  const testo = urgente ? (scadeFra < 0 ? "⚠ " + quante + " da caricare su Aruba: i 12 giorni sono già passati" : "⚠ " + quante + " da caricare su Aruba: " + (scadeFra === 0 ? "scade oggi" : scadeFra === 1 ? "resta 1 giorno" : "restano " + scadeFra + " giorni"))
+    : delVenerdi ? (ora.getDay() === 5 ? "📨 È venerdì: " : "📨 Da venerdì: ") + quante + " da caricare su Aruba" : quante + " da caricare su Aruba entro venerdì";
+  return { quante: attesa.length, dovuto: urgente || delVenerdi > 0, scadeFra: scadeFra, testo: testo };
+}
+// Il file di una fattura già fatta, rifatto UGUALE: stesso numero, stessa data, stesso nome (il progressivo si
+// rilegge dal nome scritto nel registro). f = una voce di daFatturare. Rende ciò che rende fattura().
+export function rifaiFile(intest, f) {
+  const fatta = (f && f.fatta) || {}, m = /_([A-Za-z0-9]{1,5})\.xml$/.exec(String(fatta.file || ""));
+  return fattura(intest, f && f.cliente, { numero: fatta.numero, data: fatta.data, importo: f && f.importo, descrizione: fatta.descrizione,
+    quantita: fatta.quantita || (f && f.coperti) || 1, pagamenti: f && f.pagamenti, progressivo: m ? m[1] : progressivo() });
+}
 // Il numero da proporre: quello dell'ultima fattura fatta da qui, più uno («7/C» → «8/C»). Vuoto se è la prima.
 export function prossimoNumero(eventi) {
   const fatte = regole.inOrdine((eventi || []).filter((e) => e.tipo === "fattura_fatta")).map(datiDi).filter((d) => d.numero && !d.a_mano);
