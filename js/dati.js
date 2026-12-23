@@ -803,6 +803,9 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Ragione sociale e indirizzo da una partita IVA (archivio europeo VIES, chiesto dall'archivio: vedi 0041).
     // Rende { esito: "trovata" | "non_trovata" | "non_risponde" | "formato", nome, indirizzo }. Serve la rete.
     cercaPartitaIva(numero) { return archivioVero.funzione("partita_iva", { numero: String(numero || "") }); },
+    // Il menu pubblicato su menu.ai-io.it (vedi menu.js e 0044): lo chiede l'archivio, perché quel file dal browser
+    // si lascia leggere solo dalle pagine del menu. Risponde { esito: ok | non_trovato | non_risponde | formato, menu }.
+    menuPubblicato(nome) { return archivioVero.funzione("menu_pubblicato", { indirizzo: String(nome || "") }); },
     // ----- le fatture ai clienti mandate ad Aruba (vedi pos/fatture.js e 0043). Sempre dal vivo: serve la rete -----
     arubaStato() { return archivioVero.funzione("aruba_stato", { r: ristoranteId }); },
     arubaCollega(d) { return archivioVero.funzione("aruba_collega", { r: ristoranteId, utente: (d && d.utente) || null, parola: (d && d.parola) || null, prova: d && typeof d.prova === "boolean" ? d.prova : null, prossimo: (d && d.prossimo) || null }); },

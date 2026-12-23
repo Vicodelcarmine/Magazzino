@@ -54,6 +54,38 @@ export function datiDaMenuPubblicato(d) {
   return { categorie: d.menu.map((c) => categoria(c, false)).concat((Array.isArray(d.specialita) ? d.specialita : []).map((c) => categoria(c, true))).filter((c) => c.slug) };
 }
 
+// ----- la piattaforma dei menu (menu.ai-io.it) -----
+// Dal 23/12/2026 il menu del Vicolo sta lì: https://menu.ai-io.it/<nome>. Il suo contenuto è un file solo,
+// { dati: { categorie: [{ slug, nome: { it }, piatti: [{ nome, prezzo, speciale }] }] }, modifiche: { added, edits,
+// removed }, giorno: { attivo, giorni, apre, chiude, sezioni } }: la stessa forma del menu di Vico del Carmine, più il
+// menu del giorno. Si legge tramite l'archivio (dati.menuPubblicato, vedi 0044), non direttamente.
+// Il nome del menu da un indirizzo di quella piattaforma; vuoto se l'indirizzo è di un altro tipo.
+export function nomeSuPiattaforma(indirizzo) {
+  let u;
+  try { u = new URL(indirizzoPulito(indirizzo)); } catch (e) { return ""; }
+  if (u.hostname.toLowerCase() !== "menu.ai-io.it") return "";
+  const nome = (u.searchParams.get("m") || u.pathname.split("/").filter(Boolean).pop() || "").toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{0,59}$/.test(nome) ? nome : "";
+}
+// Dal file della piattaforma a ciò che serve a piattiDelMenu: { dati, modifiche }. Lancia se non è un menu.
+export function datiDaPiattaforma(file) {
+  const dati = file && file.dati;
+  if (!dati || !Array.isArray(dati.categorie)) throw new Error("A questo indirizzo non trovo le categorie del menu.");
+  return { dati: dati, modifiche: (file.modifiche && typeof file.modifiche === "object") ? file.modifiche : null };
+}
+// Chiede il file all'archivio e dice in parole cosa non va. leggi(nome) = dati.menuPubblicato.
+export async function filePiattaforma(nome, leggi) {
+  if (typeof leggi !== "function") throw new Error("Questo menu si legge solo passando dall'archivio.");
+  let r;
+  try { r = await leggi(nome); } catch (e) {
+    throw new Error(e && e.tipo === "rete" ? "Il menu non risponde (manca la rete?)." : "L'archivio non sa ancora leggere questo menu (va eseguito il testo 0044 in Supabase).");
+  }
+  if (r && r.esito === "ok" && r.menu) return r.menu;
+  if (r && r.esito === "non_trovato") throw new Error("Su menu.ai-io.it non c'è un menu che si chiama «" + nome + "»: controlla l'indirizzo.");
+  if (r && r.esito === "formato") throw new Error("L'indirizzo del menu non è valido.");
+  throw new Error("Il menu non risponde: riprova fra poco.");
+}
+
 // Dove il menu tiene le sue modifiche: lo dice il suo stesso file store.js (indirizzo e chiave PUBBLICA).
 export function archivioDaFile(testo) {
   const t = String(testo || "");
@@ -115,9 +147,13 @@ export function perCongelare(voce, congelato) {
 
 // Legge il menu dal suo indirizzo pubblico. Se le modifiche non si riescono a leggere NON si va avanti
 // coi soli piatti di partenza: l'elenco sarebbe sbagliato (piatti tolti che ricompaiono, prezzi vecchi).
-export async function leggiMenu(indirizzo, prendi) {
+export async function leggiMenu(indirizzo, prendi, leggiPiattaforma) {
   const base = indirizzoPulito(indirizzo);
   if (!base) throw new Error("L'indirizzo del menu non è valido.");
+  // Sulla piattaforma dei menu: un file solo, chiesto all'archivio.
+  const suPiattaforma = nomeSuPiattaforma(indirizzo);
+  if (suPiattaforma) { const p = datiDaPiattaforma(await filePiattaforma(suPiattaforma, leggiPiattaforma)); return piattiDelMenu(p.dati, p.modifiche); }
+  if (/(^|\.)menu\.ai-io\.it$/i.test(new URL(base).hostname)) throw new Error("L'indirizzo del menu non è valido: deve finire col nome del menu, per esempio menu.ai-io.it/il-vicolo.");
   const chiedi = prendi || ((u, o) => fetch(u, o));
   const testo = async (u) => {
     let r;
@@ -208,6 +244,22 @@ export function confronta(voci, piatti, collegamenti) {
     usate.add(legame.chiave);
     const piatto = perId.get(legame.piatto_id);
     esito.collegati.push({ voce: v, piatto: piatto, collegamento: legame, chiaveVecchia: vecchia, differenze: differenze(piatto, v) });
+  });
+  // Il menu ha cambiato casa (successo il 23/12/2026: il Vicolo è passato a menu.ai-io.it, dove le specialità stanno
+  // nella loro categoria e non più in una a parte): i piatti sono gli stessi ma le chiavi no. Un piatto già legato a
+  // una chiave che nel menu non c'è più, e che ha lo STESSO nome di una voce ancora da legare (una sola da una parte
+  // e una sola dall'altra), è quel piatto: resta collegato, e la chiave si aggiorna come per ogni chiave vecchia.
+  const orfani = new Map();
+  legami.forEach((c) => { if (usate.has(c.chiave)) return; const p0 = perId.get(c.piatto_id); if (!p0 || p0.stato === "archiviato") return;
+    const k = semplice(p0.nome); orfani.set(k, (orfani.get(k) || []).concat(c)); });
+  const stesseVoci = new Map();
+  daLegare.forEach((v) => { const k = semplice(v.nome); stesseVoci.set(k, (stesseVoci.get(k) || 0) + 1); });
+  daLegare.slice().forEach((v) => {
+    const k = semplice(v.nome), suoi = orfani.get(k) || [];
+    if (suoi.length !== 1 || stesseVoci.get(k) !== 1) return;
+    const legame = suoi[0], piatto = perId.get(legame.piatto_id);
+    usate.add(legame.chiave); daLegare.splice(daLegare.indexOf(v), 1);
+    esito.collegati.push({ voce: v, piatto: piatto, collegamento: legame, chiaveVecchia: true, differenze: differenze(piatto, v) });
   });
   const legati = new Set(legami.map((c) => c.piatto_id));
   // Le aggiunte («Bufala +2 €») nel menu non ci sono: non si propongono come candidati.

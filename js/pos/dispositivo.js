@@ -94,7 +94,7 @@ export function creaDispositivo(opzioni) {
     // Le sole funzioni che un dispositivo può chiamare: la ricerca di una partita IVA (per la fattura), l'invio
     // dell'incasso della sera al cruscotto e l'invio di una fattura ad Aruba. Il ristorante lo dice la chiave, non ciò che arriva da qui.
     funzione(nome, argomenti) {
-      if (nome === "partita_iva") return conChiave(nome, argomenti || {});
+      if (nome === "partita_iva" || nome === "menu_pubblicato") return conChiave(nome, argomenti || {});
       if (nome === "cruscotto_manda" || nome === "aruba_manda") { const a = Object.assign({}, argomenti); delete a.r; return conChiave(nome, a); }
       return vietato();
     },

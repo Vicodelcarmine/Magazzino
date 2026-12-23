@@ -13,7 +13,7 @@ const DURA = 120000;
 async function leggi(ctx, fresco) {
   const chi = ctx.ristorante.id + "|" + ctx.ristorante.menu_indirizzo;
   if (!fresco && memoria && memoria.chi === chi && Date.now() - memoria.quando < DURA) return memoria.voci;
-  const voci = await regole.leggiMenu(ctx.ristorante.menu_indirizzo);
+  const voci = await regole.leggiMenu(ctx.ristorante.menu_indirizzo, null, (nome) => ctx.dati.menuPubblicato(nome));
   memoria = { chi: chi, quando: Date.now(), voci: voci };
   return voci;
 }
@@ -44,7 +44,7 @@ function moduloIndirizzo(ctx, ridisegna, testo) {
     const scritto = String(d.menu_indirizzo || "").trim();
     const pulito = regole.indirizzoPulito(scritto);
     if (scritto && !pulito) throw new Error("L'indirizzo non è valido.");
-    if (pulito) await regole.leggiMenu(pulito); // prima di salvarlo si prova che lì ci sia davvero un menu
+    if (pulito) await regole.leggiMenu(pulito, null, (nome) => ctx.dati.menuPubblicato(nome)); // prima di salvarlo si prova che lì ci sia davvero un menu
     await ctx.dati.salvaIndirizzoMenu(pulito);
     ctx.ristorante.menu_indirizzo = pulito;
     memoria = null;

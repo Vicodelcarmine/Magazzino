@@ -56,7 +56,7 @@ export async function vistaConto(env) {
   // Se il menu non si legge, semplicemente non ci sono: la cassa lavora coi piatti di sempre.
   let delGiorno = [];
   try {
-    const g = await giorno.leggiGiorno(ctx.ristorante.menu_indirizzo);
+    const g = await giorno.leggiGiorno(ctx.ristorante.menu_indirizzo, null, null, (nome) => ctx.dati.menuPubblicato(nome));
     if (giorno.acceso(g, new Date())) delGiorno = giorno.piattiDelGiorno(g, Array.from(new Set(veri.map((p) => p.categoria))));
   } catch (e) { delGiorno = []; }
   const vendibili = veri.concat(delGiorno);

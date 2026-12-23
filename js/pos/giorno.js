@@ -6,7 +6,7 @@
 // «di passaggio», con un codice che comincia per «giorno:». Si battono, escono in cucina, finiscono sul conto e sullo
 // scontrino come gli altri, ma il magazzino non li scarica (vedi vendite.js). Si vedono SOLO nei giorni e nell'orario
 // in cui il menu del giorno è acceso: la sera non compaiono.
-import { indirizzoPulito, archivioDaFile, semplice } from "../menu.js";
+import { indirizzoPulito, archivioDaFile, semplice, nomeSuPiattaforma } from "../menu.js";
 
 export const REPARTO = "Menu del giorno";
 export const PREFISSO = "giorno:";
@@ -18,6 +18,7 @@ const minuti = (hm) => { const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(hm || ""
 // (compresa) e «chiude» (esclusa). Senza piatti, o senza orari leggibili, è spento.
 export function acceso(g, quando) {
   if (!g || !Array.isArray(g.sezioni) || !Array.isArray(g.giorni)) return false;
+  if (g.attivo === false) return false;      // sulla piattaforma dei menu il menu del giorno si può spegnere del tutto
   const d = quando instanceof Date ? quando : new Date(quando || Date.now());
   const da = minuti(g.apre), a = minuti(g.chiude), ora = d.getHours() * 60 + d.getMinutes();
   if (da == null || a == null) return false;
@@ -75,12 +76,22 @@ const OGNI = 3 * 60 * 1000;
 let memo = { chi: "", quando: 0, dati: null };
 const chiaveCopia = (chi) => "pos.giorno." + chi;
 
-export async function leggiGiorno(indirizzo, prendi, adesso) {
+// leggiPiattaforma(nome) = dati.menuPubblicato: serve per i menu di menu.ai-io.it, che si leggono tramite l'archivio.
+export async function leggiGiorno(indirizzo, prendi, adesso, leggiPiattaforma) {
   const base = indirizzoPulito(indirizzo), ora = adesso || Date.now();
   if (!base) return null;
   if (memo.chi === base && ora - memo.quando < OGNI) return memo.dati;
   const chiedi = prendi || ((u, o) => fetch(u, o));
+  const suPiattaforma = nomeSuPiattaforma(indirizzo);
   try {
+    if (suPiattaforma) {
+      const r = typeof leggiPiattaforma === "function" ? await leggiPiattaforma(suPiattaforma) : null;
+      if (!r || r.esito !== "ok" || !r.menu) throw new Error("menu " + ((r && r.esito) || "non letto"));
+      const d = r.menu.giorno || null;
+      memo = { chi: base, quando: ora, dati: d && Array.isArray(d.sezioni) ? d : null };
+      try { localStorage.setItem(chiaveCopia(base), JSON.stringify({ quando: ora, dati: memo.dati })); } catch (e) { /* resta in memoria */ }
+      return memo.dati;
+    }
     const f = await chiedi(base + "assets/js/store.js", { cache: "no-store" });
     const arch = f.ok ? archivioDaFile(await f.text()) : null;
     if (!arch) throw new Error("archivio");
