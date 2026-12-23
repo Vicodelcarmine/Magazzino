@@ -563,6 +563,20 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       if (!r.length) throw new ErroreDato("Il collegamento non è stato salvato: forse non hai il permesso.");
       return r[0];
     },
+    // ----- le prenotazioni tenute nel magazzino (vedi prenotazioni.js e 0045/0046). Sempre dal vivo -----
+    prenotazioniGiorno(giorno) { return archivioVero.funzione("prenotazioni_giorno", Object.assign({ r: ristoranteId }, giorno ? { giorno: giorno } : {})); },
+    prenotazioneArrivo(id, arrivati) { return archivioVero.funzione("prenotazioni_arrivo", { r: ristoranteId, prenotazione: id, arrivati: arrivati !== false }); },
+    prenotazioneCoperti(id, quanti) { return archivioVero.funzione("prenotazioni_coperti", { r: ristoranteId, prenotazione: id, quanti: quanti }); },
+    // dati = { id?, sera, ora, nome, persone, telefono, nota, fonte, stato? } (vedi prenotazioni.daModulo)
+    prenotazioneScrivi(dati) { return archivioVero.funzione("prenotazioni_scrivi", { r: ristoranteId, dati: dati }); },
+    prenotazioniElenco(dal, al) { return archivioVero.funzione("prenotazioni_elenco", { r: ristoranteId, dal: dal, al: al || dal }); },
+    // La chiave del programma di Google che legge le email di TheFork: come quella della posta.
+    async chiavePrenotazioni() {
+      const r = await archivioVero.leggi("chiavi_prenotazioni", qui, "creato_il.desc");
+      return r.find((k) => k.attiva) || null;
+    },
+    creaChiavePrenotazioni() { return archivioVero.funzione("crea_chiave_prenotazioni", { r: ristoranteId }); },
+    spegniChiavePrenotazioni(id) { return archivioVero.modifica("chiavi_prenotazioni", { id: id, ristorante_id: ristoranteId }, { attiva: false }); },
     // Le categorie su cui valgono gli sconti del tavolo (vedi 0031_sconti.sql).
     async salvaCategorieSconto(categorie) {
       const lista = Array.from(new Set((categorie || []).map((c) => String(c || "").trim()).filter(Boolean)));

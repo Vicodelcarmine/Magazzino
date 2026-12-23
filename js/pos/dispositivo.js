@@ -96,6 +96,10 @@ export function creaDispositivo(opzioni) {
     funzione(nome, argomenti) {
       if (nome === "partita_iva" || nome === "menu_pubblicato") return conChiave(nome, argomenti || {});
       if (nome === "cruscotto_manda" || nome === "aruba_manda") { const a = Object.assign({}, argomenti); delete a.r; return conChiave(nome, a); }
+      // Le prenotazioni tenute nel magazzino (0046): leggerle, segnarle arrivate, dire i coperti, scriverne una.
+      if (nome === "prenotazioni_giorno" || nome === "prenotazioni_arrivo" || nome === "prenotazioni_coperti" || nome === "prenotazioni_scrivi") {
+        const a = Object.assign({}, argomenti); delete a.r; return conChiave(nome, a);
+      }
       return vietato();
     },
   };

@@ -14,6 +14,7 @@ const LAVORO = [
   ["spesa", "🛒", "Spesa", "cosa ordinare"],
   ["ordini", "📝", "Ordini", "inviati, in attesa di fattura"],
   ["cassa", "🧮", "Cassa", "le vendite di ogni sera"],
+  ["prenotazioni", "📅", "Prenotazioni", "telefono e TheFork"],
   ["costi", "💶", "Costi", "food cost e margini"],
   ["andamento", "📈", "Andamento", "grafici e sprechi"],
   ["dashboard", "🖥️", "Dashboard", "incassi, coperti, piatti venduti"],

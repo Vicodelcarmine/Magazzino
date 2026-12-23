@@ -16,6 +16,7 @@ import * as regole from "./regole.js";
 import { vistaConto, leggiBozza, bozzaFerma } from "./comanda.js";
 import { euro, centesimi } from "../numeri.js";
 import * as portaMenu from "./porta-menu.js";
+import * as prenotazioni from "../prenotazioni.js";
 import * as giornata from "./giornata.js";
 import * as regoleLettori from "./lettori.js";
 import * as stampa from "./stampa.js";
@@ -81,8 +82,8 @@ setInterval(() => {
 let copertiDetti = 0, copertiInCorso = false;
 async function diCopertiAlMenu() {
   if (!ctx || copertiInCorso || Date.now() - copertiDetti < 60000) return;
-  const conf = portaMenu.leggiPorta(ctx.ristorante);
-  if (!conf) return;
+  const porta = portaMenu.portaPer(ctx.ristorante, ctx.dati);
+  if (!porta) return;
   copertiInCorso = true; copertiDetti = Date.now();
   try {
     const chiave = "pos.thefork.coperti";
@@ -91,7 +92,6 @@ async function diCopertiAlMenu() {
     const conti = Array.from(regole.conti(await ctx.dati.eventiCassa()).values());
     const lista = portaMenu.copertiDaDire(conti, detti);
     if (!lista.length) return;
-    const porta = portaMenu.creaPorta(conf);
     for (const x of lista) {
       try { await porta.coperti(x.id, x.coperti); detti[x.conto] = x.segno; } catch (e) { /* si riprova tra un minuto */ }
     }
@@ -515,18 +515,74 @@ function foglioSconto(c, opz) {
 function eventoSconto(c, motivo, percento, persone, autorizza) {
   try { return regole.evento("sconto_messo", c.id, regole.datiSconto(c, motivo, percento, persone), chi, autorizza); } catch (e) { return null; }
 }
+// Il modulo per scrivere una prenotazione nostra (chi telefona): solo dove le prenotazioni stanno nel magazzino.
+function moduloPrenotazione(oggi, fatto) {
+  const errore = h("p", { class: "errore", role: "alert" });
+  const nome = h("input", { type: "text", autocomplete: "off", autocapitalize: "words", style: "flex: 2 1 10rem;", placeholder: "Nome", "aria-label": "Nome di chi prenota" });
+  const persone = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", style: "flex: 1 1 6rem; max-width: 9rem;", placeholder: "Persone", "aria-label": "Per quante persone" });
+  const ora = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", style: "flex: 1 1 6rem; max-width: 9rem;", placeholder: "Ora 20:30", "aria-label": "A che ora" });
+  const giorno = h("input", { type: "date", value: oggi, min: oggi, "aria-label": "Per quale giorno" });
+  const telefono = h("input", { type: "tel", autocomplete: "off", placeholder: "Telefono (facoltativo)", "aria-label": "Telefono" });
+  const nota = h("input", { type: "text", autocomplete: "off", placeholder: "Nota (facoltativa): seggiolone, torta…", "aria-label": "Nota" });
+  const tasto = h("button", { type: "submit", class: "primario" }, "Salva la prenotazione");
+  return h("form", { class: "scheda", novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (tasto.disabled) return;
+    errore.textContent = "";
+    const e = prenotazioni.daModulo({ nome: nome.value, persone: persone.value, ora: ora.value, sera: giorno.value, telefono: telefono.value, nota: nota.value, fonte: "telefono" }, oggi);
+    if (!e.ok) { errore.textContent = e.errore; return; }
+    tasto.disabled = true;
+    try { await ctx.dati.prenotazioneScrivi(Object.assign({ id: nuovoId() }, e.dati)); fatto(e.dati); }
+    catch (x) { errore.textContent = x && x.tipo === "rete" ? "Senza rete la prenotazione non si può salvare: riprova fra poco." : (x.message || "Non salvata."); tasto.disabled = false; }
+  } },
+    h("div", { class: "dose" }, nome, persone, ora), h("div", { class: "dose" }, giorno, telefono), nota, errore, h("div", { class: "azioni" }, tasto));
+}
+// Dalla sala: le prenotazioni di oggi, e il modulo per scriverne una (solo con le prenotazioni tenute nel magazzino).
+async function foglioPrenotazioniSala(detto) {
+  const porta = portaMenu.portaPer(ctx.ristorante, ctx.dati);
+  if (!porta || !porta.interna) return;
+  const corpo = h("div", {}, h("p", { class: "nota" }, "Leggo le prenotazioni di oggi…"));
+  foglio("Prenotazioni di oggi", corpo);
+  let giorno = null, guasto2 = "";
+  try { giorno = await porta.giorno(); } catch (e) { guasto2 = e.message || "Non riesco a leggere le prenotazioni."; }
+  if (foglioAperto == null || !corpo.isConnected) return;
+  const usate = regole.prenotazioniUsate(Array.from(regole.conti(await ctx.dati.eventiCassa()).values()), null);
+  const oggi = (giorno && giorno.sera) || cruscotto.seraDi(Date.now());
+  const conto = prenotazioni.riassunto((giorno ? giorno.lista : []).map((v) => ({ persone: v.persone, fonte: v.fonte, stato: v.stato === "arrivati" ? "arrivati" : "attesa" })));
+  corpo.replaceChildren(h("div", {},
+    detto ? h("p", { class: "nota" }, "✓ " + detto) : null,
+    guasto2 ? h("p", { class: "errore", role: "alert" }, guasto2) : null,
+    giorno && !giorno.lista.length ? h("p", { class: "nota" }, "Oggi non risultano prenotazioni.") : null,
+    giorno && giorno.lista.length ? h("p", { class: "nota" }, conto.prenotazioni + (conto.prenotazioni === 1 ? " prenotazione, " : " prenotazioni, ") + conto.persone + " persone"
+      + (conto.thefork ? " · di cui TheFork " + conto.personeThefork : "") + " · arrivate " + conto.personeArrivate) : null,
+    giorno ? h("ul", { class: "lista" }, giorno.lista.map((v) => {
+      const dove = usate.get(v.tipo + "|" + v.id);
+      return h("li", { class: "riga" }, h("strong", {}, portaMenu.rigaPrenotazione(v)),
+        h("span", { class: "nota" }, portaMenu.segniDi(v).concat(dove ? ["tavolo " + dove.tavolo + (dove.pagato ? ", ha pagato" : "")] : []).join(" · ")));
+    })) : null,
+    h("p", { class: "nota" }, "Per abbinare una prenotazione a un tavolo: apri il tavolo e tocca «📅 Prenotazione»."),
+    h("h4", {}, "Scrivi una prenotazione"),
+    moduloPrenotazione(oggi, (d) => foglioPrenotazioniSala("Scritta: " + d.nome + ", " + d.persone + (d.persone === 1 ? " persona" : " persone") + (d.sera !== oggi ? ", per " + prenotazioni.giornoInParole(d.sera) : "") + "."))));
+}
 function foglioPrenotazione(c, opz) {
-  const conf = portaMenu.leggiPorta(ctx.ristorante);
-  if (!conf) return;
+  const porta = portaMenu.portaPer(ctx.ristorante, ctx.dati);
+  if (!porta) return;
   const apri = async (autorizza) => {
-    const porta = portaMenu.creaPorta(conf);
     const corpo = h("div", {}, h("p", { class: "nota" }, "Leggo le prenotazioni di oggi…"));
-    foglio("Prenotazione o buono · tavolo " + c.tavolo, corpo);
+    foglio((porta.interna ? "Prenotazione · tavolo " : "Prenotazione o buono · tavolo ") + c.tavolo, corpo);
     const codice = h("input", { type: "text", autocomplete: "off", autocapitalize: "characters", maxlength: "9", class: "codice-collega", placeholder: "CODICE", "aria-label": "Codice del buono o del premio" });
     const errore = h("p", { class: "errore", role: "alert" });
     const cerca = () => { errore.textContent = ""; if (!portaMenu.tipoDiCodice(codice.value)) { errore.textContent = "Il codice è di 6 caratteri (buono di un agente) o di 7 (premio del Club)."; return; } foglioBuono(c, codice.value, autorizza); };
-    const parteBuono = [h("h4", {}, "Ha un buono o un premio?"),
-      h("form", { class: "dose", onsubmit: (ev) => { ev.preventDefault(); cerca(); } }, codice, h("button", { type: "submit" }, "Cerca")), errore];
+    // Buoni e premi esistono solo nel programma del menu. Con le prenotazioni del magazzino, al loro posto c'è
+    // il modulo per scrivere al volo la prenotazione di chi è arrivato e non era in elenco.
+    const parteBuono = porta.interna
+      ? [h("details", { class: "tasto-scheda" }, h("summary", {}, "＋ Non è in elenco: scrivi la prenotazione"),
+          moduloPrenotazione(cruscotto.seraDi(Date.now()), async (d) => {
+            const f = await contoFresco(c.id);
+            if (f && f.stato === "aperto") foglioPrenotazione(f, { autorizzato: true, autorizza: autorizza, detto: "Scritta: " + d.nome + ". Ora toccala per abbinarla al tavolo." });
+          }))]
+      : [h("h4", {}, "Ha un buono o un premio?"),
+        h("form", { class: "dose", onsubmit: (ev) => { ev.preventDefault(); cerca(); } }, codice, h("button", { type: "submit" }, "Cerca")), errore];
     let giorno = null, guasto2 = "";
     try { giorno = await porta.giorno(); } catch (e) { guasto2 = e.message || "Non riesco a leggere le prenotazioni."; }
     if (foglioAperto == null || !corpo.isConnected) return;   // nel frattempo la finestra è stata chiusa
@@ -593,7 +649,7 @@ function foglioPrenotazione(c, opz) {
       parteBuono));
   };
   if (opz && opz.autorizzato) return apri(opz.autorizza || null);
-  conPermesso("abbina", "Abbinare una prenotazione o un buono al tavolo " + c.tavolo, apri);
+  conPermesso("abbina", (porta.interna ? "Abbinare una prenotazione al tavolo " : "Abbinare una prenotazione o un buono al tavolo ") + c.tavolo, apri);
 }
 // Un buono di un agente o un premio del Club: lo si legge, e se vale lo si usa SUBITO (come dal pannello di sempre).
 async function foglioBuono(c, codice, autorizza) {
@@ -1640,7 +1696,8 @@ function azioniConto(c, coda) {
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto || c.abbuono ? "％ Cambia sconto o abbuono" : "％ Sconto o abbuono"),
       h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri"),
-      portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) }, c.prenotazione ? "📅 Prenotazione / buono ✓" : "📅 Prenotazione / buono") : null),
+      portaMenu.portaPer(ctx.ristorante, ctx.dati) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) },
+        (portaMenu.leggiPorta(ctx.ristorante) ? "📅 Prenotazione / buono" : "📅 Prenotazione") + (c.prenotazione ? " ✓" : "")) : null),
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
       fiscale.acceso(ctx.ristorante) && c.divisione && c.pagamenti.length ? h("button", { type: "button", onclick: () => foglioScontrino(c.id) }, "🧾 Scontrini dei pagamenti") : null,
@@ -1837,6 +1894,8 @@ function testata() {
     nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null,
     h("span", { class: "chi" }, "👤 " + chi.nome),
     h("button", { type: "button", onclick: () => conPermesso("incassa", "Incasso veloce senza tavolo", (a) => foglioVeloce(a)) }, "⚡ Incasso veloce"),
+    // Dove le prenotazioni stanno nel magazzino (non nel programma del menu): l'elenco di oggi e «scrivine una».
+    !portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazioniSala() }, "📅 Prenotazioni") : null,
     h("button", { type: "button", onclick: foglioCassa }, "💰 Cassa"),
     regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
     h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));

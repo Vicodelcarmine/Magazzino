@@ -56,6 +56,27 @@ export function creaPorta(conf, prendi) {
   };
 }
 
+// La stessa porta, ma verso le prenotazioni tenute DENTRO il magazzino (0045/0046): per i ristoranti che non hanno
+// il programma del menu. Stessa forma di creaPorta, così la cassa non distingue. Qui non ci sono buoni né premi.
+export function creaPortaInterna(dati) {
+  const niente = () => Promise.reject(new ErrorePorta("no", "Qui non ci sono buoni o premi da leggere."));
+  return {
+    interna: true,
+    async giorno() { const g = (await dati.prenotazioniGiorno()) || {}; return { sera: g.sera || "", lista: Array.isArray(g.lista) ? g.lista : [] }; },
+    arrivo(tipo, id) { return dati.prenotazioneArrivo(String(id), true); },
+    nonArrivato(tipo, id) { return dati.prenotazioneArrivo(String(id), false); },
+    coperti(id, n) { return dati.prenotazioneCoperti(String(id), Math.max(0, Math.round(Number(n) || 0))); },
+    buono: niente, usa: niente,
+  };
+}
+// La porta giusta per questo ristorante: il programma del menu se è collegato (Vico del Carmine), altrimenti le
+// prenotazioni del magazzino. null solo se mancano i dati (non dovrebbe capitare).
+export function portaPer(ristorante, dati, prendi) {
+  const conf = leggiPorta(ristorante);
+  if (conf) return creaPorta(conf, prendi);
+  return dati && typeof dati.prenotazioniGiorno === "function" ? creaPortaInterna(dati) : null;
+}
+
 export function pulisciCodice(codice) { return String(codice || "").replace(/\s+/g, "").toUpperCase(); }
 // 6 caratteri = buono di un agente, 7 = premio del Club. Altro = non è un codice.
 export function tipoDiCodice(codice) { const n = pulisciCodice(codice).length; return n === 6 ? "buono" : (n === 7 ? "club" : null); }
@@ -84,6 +105,7 @@ export function segniDi(v) {
   if (v.tipo === "thefork") out.push(v.sconto > 0 ? "TheFork −" + v.sconto + "%" : "TheFork, prezzo pieno");
   if (v.benvenuto > 0) out.push("🥂 prosecco per " + v.benvenuto);
   if (v.regalo && !v.regalo.usato) out.push((v.regalo.emoji ? "" : "🎁 ") + testoPremio(v.regalo));
+  if (v.nota) out.push("📝 " + v.nota);
   if (v.stato === "arrivati") out.push("già arrivati");
   return out;
 }
