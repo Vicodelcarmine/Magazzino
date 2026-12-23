@@ -16,6 +16,7 @@ const LAVORO = [
   ["cassa", "🧮", "Cassa", "le vendite di ogni sera"],
   ["costi", "💶", "Costi", "food cost e margini"],
   ["andamento", "📈", "Andamento", "grafici e sprechi"],
+  ["dashboard", "🖥️", "Dashboard", "incassi, coperti, piatti venduti"],
 ];
 // La cassa nuova: si prepara qui (tavoli, codici del personale) e si usa nella sua pagina a parte.
 const CASSA_NUOVA = [
@@ -93,7 +94,8 @@ export async function pagina(ctx) {
     segni[v[0]] ? h("span", { class: "bollo " + segni[v[0]][0] }, segni[v[0]][1]) : null);
   return h("section", { class: "casa" },
     richiamo ? h("a", { class: "nota avviso richiamo-fatture", role: "alert", href: "#/fatture-clienti" }, richiamo + ". Tocca qui per scaricarle tutte.") : null,
-    h("div", { class: "griglia-reparti" }, LAVORO.map(riquadro)),
+    // la dashboard mostra gli incassi: la vede solo il titolare
+    h("div", { class: "griglia-reparti" }, LAVORO.filter((v) => v[0] !== "dashboard" || ctx.titolare).map(riquadro)),
     ctx.titolare ? [h("h3", {}, "Cassa nuova"), h("div", { class: "griglia-reparti" }, CASSA_NUOVA.map(riquadro))] : null,
     h("h3", {}, "Anagrafica"),
     h("div", { class: "griglia-reparti" }, ANAGRAFICA.map(riquadro)),

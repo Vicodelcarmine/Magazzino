@@ -44,6 +44,7 @@ import * as registratorePagina from "./schermate/registratore.js";
 import * as repartiPagina from "./schermate/reparti-cassa.js";
 import * as fattureClientiPagina from "./schermate/fatture-clienti.js";
 import * as cruscottoPagina from "./schermate/cruscotto.js";
+import * as dashboardPagina from "./schermate/dashboard.js";
 import { vociDaSistemare } from "./cassa.js";
 import { leggiXls } from "./xls.js";
 import { preparaSuono, suona, mostraAvviso } from "./avviso.js";
@@ -164,7 +165,7 @@ const inAnagrafica = (sezione) => sezione === "preventivi" || ANAGRAFICA.some((v
 function cornice(sezione, contenuto) {
   const qui = location.hash || CASA;
   const dietro = storia.precedente(qui);
-  return h("div", { class: "cornice" + (sezione === "andamento" ? " larga" : ""), "data-sezione": sezione },
+  return h("div", { class: "cornice" + (sezione === "andamento" || sezione === "dashboard" ? " larga" : ""), "data-sezione": sezione },
     // Sempre nello stesso punto e sempre a vista, anche scorrendo una pagina lunga.
     // Spento solo se non c'è dove tornare.
     h("div", { class: "barra-indietro" },
@@ -263,6 +264,7 @@ async function naviga() {
     else if (sezione === "registratore") vista = await registratorePagina.pagina(ctx, naviga);
     else if (sezione === "fatture-clienti") vista = await fattureClientiPagina.pagina(ctx, naviga);
     else if (sezione === "cruscotto") vista = await cruscottoPagina.pagina(ctx, naviga);
+    else if (sezione === "dashboard") vista = await dashboardPagina.pagina(ctx);
     else if (sezione === "giornate") vista = await giornatePagina.pagina(ctx, naviga);
     else if (sezione === "dispositivi") vista = await dispositiviPagina.pagina(ctx, naviga);
     else if (sezione === "personale") vista = await salaPagina.personale(ctx, naviga);

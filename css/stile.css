@@ -859,3 +859,15 @@ a.richiamo-fatture { display: block; margin: 0 0 .8rem; padding: .7rem .9rem; bo
 /* Il QR della ricevuta della carta: su fondo bianco, grande, perché il telefono del cliente lo legga al primo colpo. */
 .ricevuta-qr { margin: .6rem 0; padding: .8rem; border: 2px solid #34d399; border-radius: .8rem; text-align: center; }
 .ricevuta-qr img.qr-ricevuta { display: block; width: 260px; max-width: 80vw; height: auto; margin: .5rem auto; padding: 12px; background: #fff; border-radius: .5rem; }
+
+/* ---------- Dashboard del ristorante (incassi dalla cassa) ---------- */
+.dashboard .riquadro .confronto { font-weight: 700; }
+.dashboard .riquadro .confronto.su { color: var(--accento); }
+.dashboard .riquadro .confronto.giu { color: var(--allarme); }
+.dashboard .filtri.periodi button.filtro, .dashboard .scheda-grafico .filtri button.filtro { --c: var(--accento); border-style: solid; min-height: 40px; }
+.dashboard .dal-al { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: .4rem; }
+.dashboard .dal-al label { display: flex; align-items: center; gap: .4rem; margin: 0; }
+.dashboard .dal-al input { width: auto; }
+.dashboard details.tendina > summary { cursor: pointer; }
+.dashboard details.tendina > .lista { margin: 0 .6rem .6rem; }
+.dashboard > div > div > h3 { margin-top: 1.4rem; }
