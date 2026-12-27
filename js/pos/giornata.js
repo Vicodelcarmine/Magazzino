@@ -29,7 +29,8 @@ export function inCorso(eventi) {
   const da = ultima ? tempo(ultima.avvenuto_il) : 0;
   const dopo = tutti.slice(dove + 1).filter((e) => tempo(e.avvenuto_il) > da);
   const ap = dopo.find((e) => e.tipo === "cassa_aperta");
-  const prima = dopo.find((e) => e.tipo !== "cassa_chiusa");
+  // cambiare l'ordine dei reparti è un'impostazione, non lavoro di cassa: non fa cominciare una giornata
+  const prima = dopo.find((e) => e.tipo !== "cassa_chiusa" && e.tipo !== "reparti_ordine");
   return {
     da: da,
     apertura: ap ? { il: ap.avvenuto_il, da: ap.persona_nome || "", fondo: soldi(datiDi(ap).fondo) } : null,

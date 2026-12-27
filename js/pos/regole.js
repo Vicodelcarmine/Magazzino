@@ -141,6 +141,7 @@ export const EVENTI = {
   fattura_non_fatta: "Fattura da rifare",
   fattura_caricata: "Fattura caricata su Aruba",
   fattura_intestazione: "Dati di chi emette le fatture",
+  reparti_ordine: "Ordine dei reparti in cassa",
 };
 
 // ----- le righe della comanda -----
@@ -1039,6 +1040,7 @@ export function descrivi(e) {
   if (e.tipo === "sconto_messo") return "Sconto sul " + tav + ": " + (d.etichetta || "?") + (Number(d.persone) > 0 ? " per " + d.persone + " persone" : "");
   if (e.tipo === "prenotazione_abbinata") return "Prenotazione sul " + tav + ": " + [d.ora, d.nome, d.persone ? d.persone + " persone" : ""].filter(Boolean).join(" · ") + (d.tipo === "thefork" ? " (TheFork)" : "");
   const euroTesto = (n) => soldi(n).toFixed(2).replace(".", ",") + " €";
+  if (e.tipo === "reparti_ordine") return Array.isArray(d.ordine) && d.ordine.length ? "Cambiato l'ordine dei reparti in cassa: " + d.ordine.join(", ") : "Reparti della cassa rimessi nell'ordine di serie";
   if (e.tipo === "cassa_aperta") return "Cassa aperta: nel cassetto " + euroTesto(d.fondo);
   if (e.tipo === "cassa_movimento") return (d.verso === "versamento" ? "Messi nel cassetto " : "Tolti dal cassetto ") + euroTesto(d.importo) + (d.motivo ? " — " + d.motivo : "");
   if (e.tipo === "cassa_chiusa") return "Chiusura di giornata" + (d.automatica ? " AUTOMATICA (contanti non verificati)" : "") + ": incasso " + euroTesto(d.totale)

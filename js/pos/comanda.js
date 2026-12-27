@@ -63,7 +63,11 @@ export async function vistaConto(env) {
   const stessoNome = (n) => String(n || "").toLowerCase().replace(/\s+/g, " ").trim();
   const doppioni = new Set(delGiorno.filter((g) => veri.some((p) => reparti.repartoDi(p) === reparti.repartoDi(g) && stessoNome(p.nome) === stessoNome(g.nome))).map((g) => g.id));
   const perCodice = new Map(piatti.concat(delGiorno).map((p) => [p.id, p]));
-  const categorie = (delGiorno.length ? [giorno.REPARTO] : []).concat(reparti.elenco(vendibili));
+  // L'ordine di serie, poi quello scelto dal titolare (se l'ha scelto): vedi reparti.ordineScelto.
+  const diSerie = (delGiorno.length ? [giorno.REPARTO] : []).concat(reparti.elenco(vendibili));
+  let ordineReparti = null;
+  try { ordineReparti = reparti.ordineScelto(await ctx.dati.eventiCassa()); } catch (e) { ordineReparti = null; }
+  const categorie = reparti.nellOrdineScelto(diSerie, ordineReparti);
   if (categoriaScelta == null || categorie.indexOf(categoriaScelta) < 0) categoriaScelta = categorie[0] || null;
   const babyPrezzo = ctx.ristorante.baby_prezzo;
   // A quali piatti manca un ingrediente, secondo il magazzino. È un avviso (il piatto diventa rosso), non un divieto:
@@ -353,12 +357,33 @@ export async function vistaConto(env) {
         const mare = vale ? altri.filter((p) => diPesce.has(p.id)) : [], terra = vale ? altri.filter((p) => !diPesce.has(p.id)) : altri;
         return terra.map(tasto).concat(mare.length && terra.length ? [h("p", { class: "separa-pesce" }, h("span", { "aria-hidden": "true" }, "🐟 "), "Pesce")] : [], mare.map(tasto));
       })()].filter(Boolean) : [h("p", { class: "nota" }, "Nessun piatto così.")]));
-    zonaCategorie.replaceChildren(...categorie.map((k) => {
+    zonaCategorie.replaceChildren(...[...categorie.map((k) => {
       const a = k === giorno.REPARTO ? { icona: "📅", colore: "#34d399" } : reparti.aspetto(k);
       return h("button", { type: "button", class: "reparto-tasto" + (!cerca && k === categoriaScelta ? " qui" : ""), // il colore anche come terna «r,g,b»: serve per le velature sui dispositivi che non conoscono color-mix (iPad con iPadOS 15)
         style: "--tinta: " + a.colore + "; --tinta-rgb: " + [1, 3, 5].map((i) => parseInt(a.colore.slice(i, i + 2), 16)).join(","), "aria-pressed": !cerca && k === categoriaScelta ? "true" : "false",
         onclick: () => { categoriaScelta = k; cerca = ""; campoCerca.value = ""; disegnaPiatti(); } }, h("span", { class: "icona", "aria-hidden": "true" }, a.icona), h("span", {}, k));
-    }));
+    }), puoOrdinare ? h("button", { type: "button", class: "reparto-tasto ordina-reparti", style: "--tinta: #94a3b8; --tinta-rgb: 148,163,184", onclick: ordinaReparti },
+      h("span", { class: "icona", "aria-hidden": "true" }, "⇅"), h("span", {}, "Ordina")) : null].filter(Boolean));
+  }
+  // «⇅ Ordina»: il titolare mette i reparti nell'ordine in cui è abituato a cercarli. Solo sulla cassa vera (non sui
+  // tablet delle comande) e solo lui. Si sposta con le frecce, un posto alla volta; si salva una riga nel registro.
+  const puoOrdinare = !!(chi && chi.titolare) && !ctx.dispositivo && typeof env.foglio === "function" && categorie.length > 1;
+  function ordinaReparti() {
+    let lista = categorie.slice();
+    const corpo = h("div", {}), errore = h("p", { class: "errore", role: "alert" });
+    const nomeDi = (k) => { const a = k === giorno.REPARTO ? { icona: "📅" } : reparti.aspetto(k); return [h("span", { class: "icona", "aria-hidden": "true" }, a.icona + " "), k]; };
+    const disegna = () => corpo.replaceChildren(h("ol", { class: "lista ordina-lista" }, lista.map((k, i) => h("li", { class: "riga ordina-riga" },
+      h("strong", {}, (i + 1) + ". ", nomeDi(k)),
+      h("span", { class: "dose" },
+        h("button", { type: "button", disabled: i === 0, "aria-label": "Sposta " + k + " prima", onclick: () => { lista = reparti.spostaReparto(lista, i, -1); disegna(); } }, "▲"),
+        h("button", { type: "button", disabled: i === lista.length - 1, "aria-label": "Sposta " + k + " dopo", onclick: () => { lista = reparti.spostaReparto(lista, i, 1); disegna(); } }, "▼"))))));
+    const salva = async (dati, tasto) => { tasto.disabled = true; errore.textContent = ""; try { if (!(await env.scrivi(regole.evento(reparti.TIPO_ORDINE, null, dati, chi)))) throw new Error("Non salvato: riprova."); } catch (e) { errore.textContent = e.message || "Non salvato."; tasto.disabled = false; } };
+    disegna();
+    env.foglio("Ordina i reparti",
+      h("p", { class: "nota" }, "Sposta i reparti con le frecce finché sono nell'ordine in cui li cerchi. Vale per questa cassa e per tutti i tablet, da subito."),
+      corpo, errore,
+      h("button", { type: "button", class: "primario grande", onclick: (ev) => salva(reparti.datiOrdine(lista), ev.currentTarget) }, "Salva quest'ordine"),
+      ordineReparti ? h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: (ev) => salva(reparti.datiOrdine([]), ev.currentTarget) }, "Torna all'ordine di serie")) : null);
   }
   const campoCerca = h("input", { type: "search", placeholder: "Cerca un piatto", "aria-label": "Cerca un piatto", autocomplete: "off" });
   campoCerca.addEventListener("input", () => { cerca = campoCerca.value.trim(); disegnaPiatti(); });

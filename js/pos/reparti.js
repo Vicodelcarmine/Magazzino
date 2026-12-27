@@ -26,6 +26,44 @@ export function elenco(piatti) {
   return Array.from(new Set((piatti || []).filter(inCassa).map(repartoDi))).sort((a, b) => posto(a) - posto(b) || a.localeCompare(b, "it"));
 }
 
+// ----- l'ordine dei reparti lo sceglie il titolare, dalla cassa -----
+// L'ordine di serie è REPARTI qui sopra. Il titolare lo cambia dalla cassa («⇅ Ordina» in fondo alla striscia dei
+// reparti): la scelta è una riga del registro (tipo «reparti_ordine», senza tavolo), così arriva da sola a tutti i
+// tablet come ogni altra cosa della cassa, vale anche senza rete e resta scritto chi l'ha cambiata e quando.
+// Vale l'ultima riga. Un reparto nato dopo (che nella scelta non c'è) va in fondo, nell'ordine di serie.
+export const TIPO_ORDINE = "reparti_ordine";
+export function ordineScelto(eventi) {
+  let ultima = null;
+  (eventi || []).forEach((e) => {
+    if (!e || e.tipo !== TIPO_ORDINE) return;
+    if (!ultima || String(e.avvenuto_il) > String(ultima.avvenuto_il) || (String(e.avvenuto_il) === String(ultima.avvenuto_il) && (Number(e.seq) || 0) > (Number(ultima.seq) || 0))) ultima = e;
+  });
+  if (!ultima) return null;
+  let d = ultima.dati;
+  if (typeof d === "string") { try { d = JSON.parse(d || "{}"); } catch (x) { d = {}; } }
+  const lista = d && Array.isArray(d.ordine) ? d.ordine.map((x) => String(x || "").trim()).filter(Boolean) : [];
+  return lista.length ? lista : null;   // una scelta vuota = «torna all'ordine di serie»
+}
+// I reparti che ci sono (già nell'ordine di serie) messi nell'ordine scelto.
+export function nellOrdineScelto(lista, scelto) {
+  if (!scelto || !scelto.length) return (lista || []).slice();
+  const ci = new Set(lista || []);
+  const prima = scelto.filter((r, i) => ci.has(r) && scelto.indexOf(r) === i);
+  return prima.concat((lista || []).filter((r) => prima.indexOf(r) < 0));
+}
+// Sposta di un posto il reparto in posizione i (passo −1 = prima, +1 = dopo). Ai due capi non succede niente.
+export function spostaReparto(lista, i, passo) {
+  const out = (lista || []).slice(), j = i + passo;
+  if (i < 0 || i >= out.length || j < 0 || j >= out.length) return out;
+  const x = out[i]; out[i] = out[j]; out[j] = x;
+  return out;
+}
+// La riga da scrivere nel registro. Lista vuota = si torna all'ordine di serie.
+export function datiOrdine(lista) {
+  const visti = new Set();
+  return { ordine: (lista || []).map((x) => String(x || "").trim().slice(0, 60)).filter((x) => { if (!x || visti.has(x)) return false; visti.add(x); return true; }).slice(0, 60) };
+}
+
 const DA_BERE = /alcolic|caffett|bevand|birr|liquor|vini|vino|drink|bibit/;
 const REGOLE_BERE = [
   // prima i miscelati: «Spritz cynar» è un cocktail, non un amaro
