@@ -529,6 +529,19 @@ div.riga-scelta { border: 1px dashed var(--bordo); }
 .etichetta-sconto { min-width: 9.5rem; font-weight: 600; }
 .somma-incasso { display: flex; justify-content: space-between; align-items: baseline; margin: 1rem 0 0; font-size: 1.1rem; }
 .somma-incasso strong { font-size: 1.6rem; }
+/* Mentre si prende una comanda la pagina è inchiodata allo schermo: niente scorre e niente «rimbalza» (sui tablet,
+   trascinando il titolo o i reparti, si muoveva tutto). Scorrono soltanto l'elenco dei piatti e la comanda, dentro i
+   loro riquadri. Il segno «in-comanda» lo mette la cassa sul body (pos/avvio.js): niente :has(), per i tablet vecchi. */
+body.in-comanda { overflow: hidden; overscroll-behavior: none; }
+body.in-comanda { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+body.in-comanda #app, body.in-comanda .pos-pagina { height: 100%; }
+body.in-comanda .pos-pagina { display: flex; flex-direction: column; }
+body.in-comanda .pos-pagina > * { flex: 0 0 auto; }
+body.in-comanda .pos-pagina main { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+body.in-comanda .pos-pagina main > * { flex: 0 0 auto; }
+body.in-comanda .pos-pagina main > .comanda-corpo { flex: 1 1 auto; min-height: 0; }
+body.in-comanda .testata.conto-su, body.in-comanda nav.categorie, body.in-comanda .col-piatti > input { touch-action: manipulation; }
+body.in-comanda nav.categorie { touch-action: pan-x; overscroll-behavior: contain; }
 /* lo schermo della comanda: piatti e comanda affiancati, ognuno scorre per conto suo, la pagina no */
 .pos-pagina main:has(.comanda-corpo) { padding-bottom: 0; }
 .comanda-corpo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); grid-template-rows: minmax(0, 1fr); gap: .8rem; min-height: 0; overflow: hidden; }

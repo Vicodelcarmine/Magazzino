@@ -469,13 +469,9 @@ export async function vistaConto(env) {
   const colComanda = h("div", { class: "col-comanda" }, zonaBozza, env.tastoTurno ? env.tastoTurno() : null, inviate, env.azioniConto ? env.azioniConto() : null);
   const corpo = h("div", { class: "comanda-corpo" }, colPiatti, colComanda, barra);
   barra.addEventListener("click", () => { barra.setAttribute("aria-expanded", corpo.classList.toggle("aperta") ? "true" : "false"); });
-  // L'altezza è quella che resta sotto la testata: così la pagina intera non scorre mai.
-  const misura = () => {
-    if (!corpo.isConnected) { window.removeEventListener("resize", misura); return; }
-    corpo.style.height = Math.max(260, window.innerHeight - corpo.getBoundingClientRect().top) + "px";
-  };
-  window.addEventListener("resize", misura);
-  requestAnimationFrame(misura);
+  // L'altezza la dà la pagina (stile.css, «in-comanda»): lo schermo è fermo e questo riquadro prende ciò che resta sotto
+  // la testata. Prima si misurava una volta sola con un calcolo: se sopra compariva un avviso, o la barra del browser
+  // del tablet cambiava altezza, il riquadro sforava e scorreva tutta la pagina, titolo compreso.
   return [
     h("div", { class: "testata conto-su" },
       h("button", { type: "button", onclick: env.torna }, "‹ Sala"),

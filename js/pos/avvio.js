@@ -104,7 +104,9 @@ async function diCopertiAlMenu() {
 }
 let ultimoRinfresco = 0;
 
-function mostra(nodo) { radice.replaceChildren(nodo); }
+// Quando si sta prendendo una comanda la pagina deve stare ferma: scorrono solo l'elenco dei piatti e la comanda
+// (vedi «in-comanda» in stile.css). Il segno sul body si mette e si toglie qui, a ogni schermata.
+function mostra(nodo) { radice.replaceChildren(nodo); document.body.classList.toggle("in-comanda", !!radice.querySelector(".comanda-corpo")); }
 // Un campo dove si scrivono soldi: solo cifre, la virgola si mette da sola («3550» → «35,50», vedi numeri.centesimi).
 // La regola è la prima cosa che succede a ogni tasto: chi ascolta il campo dopo trova già il valore con la virgola.
 function campoSoldi(attributi) {
