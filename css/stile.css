@@ -225,6 +225,8 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Tablet delle comande: il nome di chi è entrato è anche il tasto per cambiare persona */
+.pos-testata button.cambia-persona { margin-left: auto; padding: .35rem .7rem; font-size: .95rem; }
 /* Tavoli da unire: quello scelto si riconosce; un tavolo grande dice con chi è unito */
 button.tavolo.scelto { border-color: var(--accento); background: #0f3527; }
 button.tavolo .unito-a { color: var(--accento); font-weight: 700; }

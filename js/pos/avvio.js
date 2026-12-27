@@ -106,6 +106,10 @@ let ultimoRinfresco = 0;
 
 // Quando si sta prendendo una comanda la pagina deve stare ferma: scorrono solo l'elenco dei piatti e la comanda
 // (vedi «in-comanda» in stile.css). Il segno sul body si mette e si toglie qui, a ogni schermata.
+// Un dispositivo collegato col codice (non entrato con email e password) è un tablet per prendere le comande ai tavoli:
+// lì si vede solo ciò che serve a chi serve — piatti, turni, prenotazione, preconto. Incassi, sconti, omaggi, cassa di
+// giornata e registro restano sulla cassa vera, dove si entra come titolare (deciso dal titolare il 27/12/2026).
+const soloComande = () => !!(ctx && ctx.dispositivo);
 function mostra(nodo) { radice.replaceChildren(nodo); document.body.classList.toggle("in-comanda", !!radice.querySelector(".comanda-corpo")); }
 // Un campo dove si scrivono soldi: solo cifre, la virgola si mette da sola («3550» → «35,50», vedi numeri.centesimi).
 // La regola è la prima cosa che succede a ogni tasto: chi ascolta il campo dopo trova già il valore con la virgola.
@@ -1686,6 +1690,13 @@ function avvisiLettore(c, coda) {
 
 // Ciò che sta in fondo al conto aperto: le cifre, chi ha già pagato, e i due tasti.
 function azioniConto(c, coda) {
+  const tastoPrenotazione = portaMenu.portaPer(ctx.ristorante, ctx.dati) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) },
+    (portaMenu.leggiPorta(ctx.ristorante) ? "📅 Prenotazione / buono" : "📅 Prenotazione") + (c.prenotazione ? " ✓" : "")) : null;
+  // Tablet delle comande: niente cifre, sconti, omaggi né incasso. Restano chi ha prenotato e il preconto, se lo chiedono.
+  if (soloComande()) return h("div", { class: "scheda conto-cifre" },
+    regole.promemoria(c).map((riga) => h("p", { class: "nota promemoria" }, riga)),
+    c.preconti ? h("p", { class: "nota" }, "Preconto già stampato" + (c.preconti > 1 ? " " + c.preconti + " volte" : "") + " (l'ultimo alle " + ora(c.preconto_il) + ").") : null,
+    h("div", { class: "azioni" }, tastoPrenotazione, h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto")));
   return h("div", { class: "scheda conto-cifre" },
     h("h3", {}, "Conto"),
     avvisiLettore(c, coda),
@@ -1698,8 +1709,7 @@ function azioniConto(c, coda) {
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => foglioSconto(c) }, c.sconto || c.abbuono ? "％ Cambia sconto o abbuono" : "％ Sconto o abbuono"),
       h("button", { type: "button", onclick: () => foglioOmaggi(c) }, "🎁 Offri"),
-      portaMenu.portaPer(ctx.ristorante, ctx.dati) ? h("button", { type: "button", onclick: () => foglioPrenotazione(c) },
-        (portaMenu.leggiPorta(ctx.ristorante) ? "📅 Prenotazione / buono" : "📅 Prenotazione") + (c.prenotazione ? " ✓" : "")) : null),
+      tastoPrenotazione),
     h("div", { class: "azioni" },
       h("button", { type: "button", onclick: () => stampaPreconto(c) }, "🧾 Preconto"),
       fiscale.acceso(ctx.ristorante) && c.divisione && c.pagamenti.length ? h("button", { type: "button", onclick: () => foglioScontrino(c.id) }, "🧾 Scontrini dei pagamenti") : null,
@@ -1894,13 +1904,15 @@ function testata() {
     st.inAttesa ? h("span", { class: "bollo da_completare" }, st.inAttesa + " da spedire") : null,
     st.rifiutate ? h("span", { class: "bollo rifiutato" }, st.rifiutate + " rifiutate") : null,
     nonStampate ? h("span", { class: "bollo rifiutato" }, "🖨 " + nonStampate + (nonStampate === 1 ? " foglio non stampato" : " fogli non stampati")) : null,
-    h("span", { class: "chi" }, "👤 " + chi.nome),
-    h("button", { type: "button", onclick: () => conPermesso("incassa", "Incasso veloce senza tavolo", (a) => foglioVeloce(a)) }, "⚡ Incasso veloce"),
+    // Sul tablet delle comande il nome di chi è entrato È il tasto per cambiare persona: piccolo, ma c'è, perché ogni
+    // comanda deve restare a nome di chi l'ha presa.
+    soloComande() ? h("button", { type: "button", class: "leggero chi cambia-persona", "aria-label": "Cambia persona: ora è " + chi.nome, onclick: blocca }, "👤 " + chi.nome + " ⇄") : h("span", { class: "chi" }, "👤 " + chi.nome),
+    soloComande() ? null : h("button", { type: "button", onclick: () => conPermesso("incassa", "Incasso veloce senza tavolo", (a) => foglioVeloce(a)) }, "⚡ Incasso veloce"),
     // Dove le prenotazioni stanno nel magazzino (non nel programma del menu): l'elenco di oggi e «scrivine una».
     !portaMenu.leggiPorta(ctx.ristorante) ? h("button", { type: "button", onclick: () => foglioPrenotazioniSala() }, "📅 Prenotazioni") : null,
-    h("button", { type: "button", onclick: foglioCassa }, "💰 Cassa"),
-    regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
-    h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
+    soloComande() ? null : h("button", { type: "button", onclick: foglioCassa }, "💰 Cassa"),
+    !soloComande() && regole.puo(chi, "registro") ? h("button", { type: "button", class: vista === "registro" ? "primario" : "", onclick: () => { vista = vista === "registro" ? "sala" : "registro"; disegna(); } }, vista === "registro" ? "Sala" : "Registro") : null,
+    soloComande() ? null : h("button", { type: "button", class: "leggero", onclick: blocca }, "Cambia persona"));
 }
 
 // ----- la giornata di cassa: apertura, cassetto, chiusura (vedi giornata.js) -----
@@ -2227,10 +2239,11 @@ async function vistaSala() {
     }, () => { if (occupato) foglioTurno(t, daChiamare, s, codaLettori); });
   };
   return [
-    avvisiVeloci(codaLettori, eventi),
-    fiscale.acceso(ctx.ristorante) ? avvisiFiscali(eventi, giorno, await codaFiscale()) : null,
+    // incassi veloci da scrivere, scontrini che mancano, cassa da aprire: sono cose della cassa, non di chi prende le comande
+    soloComande() ? null : avvisiVeloci(codaLettori, eventi),
+    !soloComande() && fiscale.acceso(ctx.ristorante) ? avvisiFiscali(eventi, giorno, await codaFiscale()) : null,
     // In prova l'apertura non è obbligatoria: la cassa lo ricorda e basta.
-    giorno.apertura ? null : h("p", { class: "nota avviso riga-avviso" }, "La cassa di oggi non è stata aperta.", h("button", { type: "button", class: "leggero", onclick: apriCassa }, "Apri la cassa")),
+    giorno.apertura || soloComande() ? null : h("p", { class: "nota avviso riga-avviso" }, "La cassa di oggi non è stata aperta.", h("button", { type: "button", class: "leggero", onclick: apriCassa }, "Apri la cassa")),
     h("ul", { class: "voci in-riga" },
       h("li", { class: "voce" }, h("span", {}, "Tavoli occupati"), h("strong", {}, s.tavoli.filter((x) => x.conti.length).length + " su " + s.tavoli.length)),
       h("li", { class: "voce" }, h("span", {}, "Coperti in sala"), h("strong", {}, String(s.coperti)))),
@@ -2355,7 +2368,7 @@ async function disegna() {
       try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
-        azioniTavolo: () => foglioConto(null, c, s), incassa: () => foglioIncasso(c), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c, codaLettori), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
+        azioniTavolo: () => foglioConto(null, c, s), incassa: soloComande() ? null : () => foglioIncasso(c), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c, codaLettori), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;
