@@ -49,7 +49,11 @@ export async function pagina(ctx, ridisegna) {
         (m) => fai(() => ctx.dati.cambiaDispositivo(d.id, { nome: m.nome }), "Nome cambiato.")),
       h("div", { class: "azioni", style: "padding: 0 .8rem .8rem" }, acceso(d.attivo)
         ? conConferma("Spegni questo dispositivo", "Sì, spegnilo: non entrerà più in cassa", () => fai(() => ctx.dati.cambiaDispositivo(d.id, { attivo: false }), d.nome + ": spento. Da adesso non entra più in cassa."), "pericolo")
-        : conConferma("Riaccendi", "Sì, riaccendilo", () => fai(() => ctx.dati.cambiaDispositivo(d.id, { attivo: true }), d.nome + ": riacceso."))));
+        : conConferma("Riaccendi", "Sì, riaccendilo", () => fai(() => ctx.dati.cambiaDispositivo(d.id, { attivo: true }), d.nome + ": riacceso.")),
+        // Eliminare toglie il dispositivo dall'elenco per sempre (spegnerlo lo lascia lì, pronto a essere riacceso).
+        conConferma("🗑 Elimina definitivamente", "Sì, elimina «" + d.nome + "»: non si torna indietro",
+          () => fai(async () => { if ((await ctx.dati.eliminaDispositivo(d.id)) === false) throw new Error("Questo dispositivo non c'è più: era già stato eliminato."); },
+            d.nome + ": eliminato. Se serve ancora, va collegato di nuovo con un codice nuovo."), "pericolo")));
   };
 
   return h("section", {},

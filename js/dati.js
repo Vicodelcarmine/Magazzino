@@ -862,6 +862,9 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
       return archivioVero.funzione("crea_codice_dispositivo", { r: ristoranteId, nome: String(nome).trim() });
     },
     // Del dispositivo si cambiano solo il nome e acceso/spento.
+    // Toglie per sempre un dispositivo dall'elenco (0047). Se era collegato smette di entrare in cassa, come uno spento;
+    // per usarlo di nuovo va collegato da capo con un codice nuovo. Nel registro resta il suo nome, com'era.
+    eliminaDispositivo(id) { return archivioVero.funzione("elimina_dispositivo", { r: ristoranteId, d: id }); },
     async cambiaDispositivo(id, cambi) {
       const c = {};
       if ("nome" in cambi) { c.nome = String(cambi.nome || "").trim(); if (!c.nome) throw new ErroreDato("Il nome non può essere vuoto."); }
