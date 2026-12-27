@@ -2197,6 +2197,20 @@ async function controllaChiusura() {
   }, 1000);
 }
 
+// La legenda dei colori dei tavoli. Sulla cassa sta sempre aperta. Sui tablet delle comande è una riga sola (i pallini
+// e «Legenda») che si apre toccandola: lì lo spazio serve ai tavoli. Resta com'era lasciata finché non si cambia persona.
+let legendaAperta = false;
+function legendaSala() {
+  const P = (classe) => h("span", { class: "pallino " + classe });
+  const voci = [P("ritardo-invio"), "lampeggia: comanda non inviata", P("ritardo-portata"), "lampeggia: portata in attesa da " + regole.MINUTI_PORTATA + " min",
+    P("attesa-2"), "2ª da chiamare", P("attesa-3"), "3ª da chiamare", P("caffe"), "al caffè",
+    P("thefork"), "TheFork", P("nostro"), "prenotazione o buono nostro",
+    h("span", { class: "nota" }, " · tocco lungo sul tavolo: invia il turno, sposta, unisci")];
+  if (!soloComande()) return h("p", { class: "legenda" }, voci);
+  return h("details", Object.assign({ class: "legenda-chiusa", ontoggle: (ev) => { legendaAperta = ev.currentTarget.open; } }, legendaAperta ? { open: "" } : {}),
+    h("summary", {}, ["ritardo-invio", "ritardo-portata", "attesa-2", "attesa-3", "caffe", "thefork", "nostro"].map(P), h("span", {}, "Legenda dei colori")),
+    h("p", { class: "legenda" }, voci));
+}
 async function vistaSala() {
   const [tavoli, eventi] = await Promise.all([ctx.dati.tavoli(), ctx.dati.eventiCassa()]);
   const s = regole.sala(tavoli, eventi);
@@ -2252,11 +2266,7 @@ async function vistaSala() {
     daGuardare.length ? h("p", { class: "da-guardare", role: "status" }, h("strong", {}, "⚠ " + daGuardare.length + (daGuardare.length === 1 ? " tavolo da guardare" : " tavoli da guardare")),
       daGuardare.map((y) => { const z = y.x.tavolo.zona || "Sala";
         return h("button", { type: "button", class: "ritardo-" + y.rit.tipo, onclick: () => { zona = z; disegna(); } }, y.x.tavolo.nome + (z !== zona ? " (" + z + ")" : "") + " · " + y.rit.testo); })) : null,
-    h("p", { class: "legenda" }, h("span", { class: "pallino ritardo-invio" }), "lampeggia: comanda non inviata", h("span", { class: "pallino ritardo-portata" }), "lampeggia: portata in attesa da " + regole.MINUTI_PORTATA + " min",
-      h("span", { class: "pallino attesa-2" }), "2ª da chiamare", h("span", { class: "pallino attesa-3" }), "3ª da chiamare",
-      h("span", { class: "pallino caffe" }), "al caffè",
-      h("span", { class: "pallino thefork" }), "TheFork", h("span", { class: "pallino nostro" }), "prenotazione o buono nostro",
-      h("span", { class: "nota" }, " · tocco lungo sul tavolo: invia il turno, sposta, unisci")),
+    legendaSala(),
     // Una sala che NON si sta guardando e ha tavoli aperti lampeggia e dice quanti sono: così un tavolo aperto altrove
     // (per esempio in «Asporto») non resta dimenticato. Il ritardo tiene il lampeggio a tempo quando la sala si ridisegna.
     s.zone.length > 1 ? h("nav", { class: "secondario" }, s.zone.map((z) => {

@@ -225,6 +225,15 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Tablet delle comande: la legenda dei colori è una riga sola, che si apre toccandola */
+details.legenda-chiusa { margin: .4rem 0 0; font-size: .85rem; }
+details.legenda-chiusa > summary { display: flex; align-items: center; gap: .15rem; min-height: 2rem; list-style: none; cursor: pointer; color: var(--tenue); }
+details.legenda-chiusa > summary::-webkit-details-marker { display: none; }
+details.legenda-chiusa > summary .pallino { margin-left: 0; margin-right: .2rem; width: .75rem; height: .75rem; }
+details.legenda-chiusa > summary > span:last-child { margin-left: .3rem; }
+details.legenda-chiusa > summary::after { content: "▸"; margin-left: .3rem; color: var(--accento); font-weight: 700; }
+details.legenda-chiusa[open] > summary::after { content: "▾"; }
+details.legenda-chiusa > .legenda { margin-top: .2rem; }
 /* Tablet delle comande: il nome di chi è entrato è anche il tasto per cambiare persona */
 .pos-testata button.cambia-persona { margin-left: auto; padding: .35rem .7rem; font-size: .95rem; }
 /* Tavoli da unire: quello scelto si riconosce; un tavolo grande dice con chi è unito */
