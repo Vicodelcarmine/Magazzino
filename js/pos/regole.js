@@ -529,6 +529,19 @@ export function arrotondaContanti(importo) {
   const c = Math.round((Number(importo) || 0) * 100);
   return c <= 0 ? 0 : Math.max(5, Math.round(c / 5) * 5) / 100;
 }
+// ALLA ROMANA IN CONTANTI LA QUOTA È TONDA (deciso dal titolare il 27/12/2026): a ognuno non si chiedono gli spiccioli.
+//   - conto SENZA sconto: ogni quota va all'euro più vicino (13,40 → 13; 13,50 → 14; mai meno di 1 €);
+//   - conto CON uno sconto (TheFork o altro, anche un abbuono in euro): ogni quota sale ai 50 centesimi, mai giù
+//     (13,10 → 13,50; 13,50 resta 13,50; 13,60 → 14): chi ha già lo sconto non ne prende un altro.
+// Vale solo per le quote alla romana pagate in contanti: con la carta si paga il centesimo, e un conto pagato tutto
+// insieme resta ai 5 centesimi. La differenza viaggia nello stesso «arrotondamento» di sempre, quindi cassetto,
+// chiusura e scontrino («Pasto completo» vale ciò che si è incassato davvero) tornano da soli.
+export const contoScontato = (conto) => !!(conto && (conto.sconto || conto.abbuono));
+export function arrotondaQuotaContanti(importo, conSconto) {
+  const c = Math.round((Number(importo) || 0) * 100);
+  if (c <= 0) return 0;
+  return (conSconto ? Math.ceil(c / 50) * 50 : Math.max(100, Math.round(c / 100) * 100)) / 100;
+}
 // Il resto da dare: soldi ricevuti meno soldi da incassare (già arrotondati). Negativo = mancano soldi.
 // null = chi incassa non ha scritto quanto ha ricevuto (è facoltativo).
 export function restoDaDare(ricevuti, daIncassare) {
@@ -801,13 +814,14 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
   const resta = restaDaPagare(conto, copertoPrezzo), prezzo = contoInCifre(conto, copertoPrezzo).copertoPrezzo, sc = scontoDelConto(conto, copertoPrezzo);
   if (!(resta > 0)) throw new Error("Su questo conto non resta niente da pagare.");
   const t = cosa && cosa.tipo;
-  let importo = 0, pulita = { tipo: t };
+  let importo = 0, pulita = { tipo: t }, quotePagate = null;
   if (t === "tutto") importo = resta;
   else if (t === "quote") {
     const libere = quoteRomana(conto, copertoPrezzo).filter((q) => !q.pagata);
     const k = Math.round(Number(cosa.quante) || 0);
     if (k < 1 || k > libere.length) throw new Error("Scegli quante quote pagano.");
     importo = k === libere.length ? resta : soldi(libere.slice(0, k).reduce((s, q) => s + q.importo, 0));
+    quotePagate = libere.slice(0, k);
     pulita = { tipo: "quote", quante: k, di: conto.divisione.quote };
   } else if (t === "righe") {
     if (!puoPagareARighe(conto)) throw new Error("Su questo conto c'è già un pagamento a quote o a importo: non si può più pagare piatto per piatto.");
@@ -832,7 +846,14 @@ export function datiPagamento(conto, copertoPrezzo, modo, cosa) {
   } else throw new Error("Pagamento non valido.");
   importo = Math.min(soldi(importo), resta);
   const dati = { tavolo: conto.tavolo, modo: modo, importo: importo, cosa: pulita };
-  if (modo === "contanti") { const a = soldi(arrotondaContanti(importo) - importo); if (a) dati.arrotondamento = a; }
+  if (modo === "contanti") {
+    // alla romana ogni quota è tonda (vedi arrotondaQuotaContanti); negli altri casi i contanti vanno ai 5 centesimi
+    const scontato = contoScontato(conto);
+    const presi = quotePagate ? soldi(quotePagate.reduce((s, q) => s + arrotondaQuotaContanti(q.importo, scontato), 0)) : arrotondaContanti(importo);
+    const a = soldi(presi - importo);
+    if (a) dati.arrotondamento = a;
+    if (quotePagate) dati.quota_tonda = scontato ? 0.5 : 1;   // come è stata arrotondata: serve solo a dirlo a chi incassa
+  }
   return { dati: dati, chiude: importo >= resta - 0.004 };
 }
 // I dati dell'evento che chiude un conto pagato a pezzi: le cifre del conto e l'elenco di tutti i pagamenti.

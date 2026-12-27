@@ -1184,7 +1184,9 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("div", { class: "dose" }, spia(S.ricevuti != null && Math.abs(S.ricevuti - contanti) < 0.005, "Giusti", () => { S.ricevuti = contanti; altro.value = ""; ridisegna(); }),
           tagli.map((v) => spia(S.ricevuti === v, v + " €", () => { S.ricevuti = v; altro.value = ""; ridisegna(); }))),
         restoVivo,
-        p.dati.arrotondamento ? h("p", { class: "nota" }, "Contanti arrotondati ai 5 centesimi, da " + euro(p.dati.importo) + ".") : null) : null,
+        p.dati.quota_tonda ? h("p", { class: "nota" }, p.dati.quota_tonda === 1 ? "Alla romana in contanti: ogni quota è arrotondata all'euro" + (p.dati.arrotondamento ? ", da " + euro(p.dati.importo) + "." : ".")
+          : "Alla romana in contanti con lo sconto: ogni quota sale ai 50 centesimi, mai giù" + (p.dati.arrotondamento ? " (da " + euro(p.dati.importo) + ")." : "."))
+          : p.dati.arrotondamento ? h("p", { class: "nota" }, "Contanti arrotondati ai 5 centesimi, da " + euro(p.dati.importo) + ".") : null) : null,
       S.modo === "thefork" ? h("p", { class: "nota" }, "TheFork Pay: controlla prima che il pagamento risulti su TheFork. Non passa dal lettore e non conta nei contanti del cassetto; lo scontrino si fa, come pagamento elettronico.") : null,
       S.modo === "delivery" ? h("p", { class: "nota" }, "Delivery: conta nell'incasso della giornata, ma non nei contanti del cassetto. Non va sullo scontrino.") : null,
       S.modo === "amici" ? h("p", { class: "nota" }, "Offerto: conta nei contanti del cassetto e nell'incasso della giornata (resta in evidenza come offerto). Non va sullo scontrino.") : null,
