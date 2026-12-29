@@ -211,6 +211,9 @@ export function rigaDaPiatto(piatto, opz) {
     fine: acceso(piatto.fine_pasto),
     // «specialità» del menu: non entra negli sconti automatici.
     speciale: acceso(piatto.speciale),
+    // del menu del giorno (vedi giorno.js): non entra MAI negli sconti. Il segno viaggia con la riga, perché il piatto
+    // del giorno non sta nel magazzino e domani può non esserci più: senza segno la riga sembrerebbe un primo qualunque.
+    ...(piatto.del_giorno === true ? { del_giorno: true } : {}),
   };
 }
 // Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
@@ -265,7 +268,7 @@ export function datiComanda(conto, bozza, nuovoId) {
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, nome_intero: a.nome_intero || "", prezzo: soldi(a.prezzo) })),
     nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
-  }, Number(r.etti) > 0 ? { etti: Math.round(Number(r.etti)) } : {}));
+  }, Number(r.etti) > 0 ? { etti: Math.round(Number(r.etti)) } : {}, r.del_giorno === true ? { del_giorno: true } : {}));
   if (!righe.length) throw new Error("La comanda è vuota.");
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
 }
@@ -578,9 +581,14 @@ export function categoriaScontabile(categoria, scontabili) {
   if (scontabili) return scontabili.has(k);
   return !/conserv/.test(k);
 }
-// Una riga che non entra mai negli sconti: una bevanda, un'aggiunta o una specialità (la stellina). Vale il divieto fisso:
-// nemmeno una scelta a mano del cassiere, anche già scritta nel registro, la fa scontare.
-export function rigaMaiScontata(r) { return r.speciale === true || categoriaMaiScontata(r.categoria); }
+// Una riga che non entra mai negli sconti: una bevanda, un'aggiunta, una specialità (la stellina) o un piatto del menu
+// del giorno (deciso dal titolare il 29/12/2026: con TheFork al 50% si scontava anche quello, perché nella comanda
+// risultava un «primo» come gli altri). Vale il divieto fisso: nemmeno una scelta a mano del cassiere, anche già
+// scritta nel registro, la fa scontare. Il coperto non è una riga: sta fuori dagli sconti per costruzione.
+// Il segno «del_giorno» c'è sulle comande partite dalla 0.97.7 in poi: i conti di prima restano com'erano.
+export function rigaMaiScontata(r) { return r.speciale === true || r.del_giorno === true || categoriaMaiScontata(r.categoria); }
+// Perché una riga non si sconta mai, in una parola (per dirlo a chi è in cassa).
+export function motivoMaiScontata(r) { return r.del_giorno === true ? "menu del giorno" : r.speciale === true ? "specialità" : "bevanda"; }
 export function impostazioniConto(ristorante) { return { coperto: prezzoCoperto(ristorante), scontabili: scontabiliDi(ristorante) }; }
 // Questo piatto entra nello sconto? Prima il divieto fisso (bevande, aggiunte, specialità: mai). Poi, di regola:
 // categoria scontabile e non baby. Sugli altri piatti il cassiere può decidere a mano il contrario, riga per riga

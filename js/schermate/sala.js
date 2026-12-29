@@ -55,7 +55,7 @@ export async function sala(ctx, ridisegna) {
     h("details", { class: "tendina" },
       h("summary", {}, h("strong", {}, "Sconti"), h("span", { class: "nota" }, scontate.length ? "valgono su: " + scontate.join(", ") : "nessuna categoria scontata"),
         scelte ? null : h("span", { class: "bollo da_completare" }, "da confermare")),
-      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Su quali categorie di piatti valgono gli sconti del tavolo (TheFork, regali, buoni). Bevande, coperto, aggiunte e specialità (la stellina) non si scontano mai e qui non compaiono. Le pizze baby restano fuori da sole. In cassa gli altri piatti si possono poi scontare o no a mano."),
+      h("p", { class: "nota", style: "padding: 0 .8rem" }, "Su quali categorie di piatti valgono gli sconti del tavolo (TheFork, regali, buoni). Bevande, coperto, aggiunte, specialità (la stellina) e menu del giorno non si scontano mai e qui non compaiono. Le pizze baby restano fuori da sole. In cassa gli altri piatti si possono poi scontare o no a mano."),
       modulo(tutteLeCategorie.map((c) => spunta("sc:" + c, c, scontate.indexOf(c) >= 0)), "Salva",
         async (d) => {
           const lista = Object.keys(d).filter((k) => k.startsWith("sc:") && d[k]).map((k) => k.slice(3));
