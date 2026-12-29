@@ -448,8 +448,18 @@ export async function vistaConto(env) {
   const comande = [];
   c.righe.forEach((r) => { if (!comande[r.comanda]) comande[r.comanda] = []; comande[r.comanda].push(r); });
   // Com'è andata la stampa di ogni comanda (riferimento = la riga del registro della comanda).
-  let coda = [];
-  try { coda = (await ctx.dati.stampe()).filter((f) => f.conto_id === c.id); } catch (e) { coda = []; }
+  let coda = [], mai = [];
+  try {
+    const tutta = await ctx.dati.stampe();
+    coda = tutta.filter((f) => f.conto_id === c.id);
+    // comande salvate ma mai arrivate alla coda di stampa (vedi stampa.maiStampate): si vedono e si mandano da qui
+    mai = stampa.maiStampate(c, tutta, await ctx.dati.stampanti());
+  } catch (e) { coda = []; mai = []; }
+  const stampaAdesso = async (m, tasto) => {
+    tasto.disabled = true;
+    try { await ctx.dati.accodaStampe(m.fogli.map((x) => stampa.inCoda(x, c.id, m.riferimento))); env.ridisegna(); }
+    catch (e) { errore.textContent = "La stampa non è partita: " + ((e && e.message) || "riprova") + " Dillo a voce in cucina."; tasto.disabled = false; }
+  };
   const ristampa = async (fogli) => {
     await ctx.dati.accodaStampe(fogli.map((f) => ({ stampante_id: f.stampante_id, stampante: f.stampante, indirizzo: f.indirizzo, porta: f.porta,
       titolo: f.titolo, contenuto: f.contenuto, conto_id: f.conto_id, riferimento: f.riferimento })));
@@ -457,7 +467,11 @@ export async function vistaConto(env) {
   };
   function segnoStampa(riferimento) {
     const e = stampa.esitoDi(riferimento, coda);
-    if (e.stato === "niente") return null;
+    if (e.stato === "niente") {
+      const m = mai.find((x) => x.riferimento === riferimento);
+      return m ? [h("span", { class: "bollo rifiutato" }, "🖨 MAI andata in stampa"),
+        h("button", { type: "button", class: "pericolo", onclick: (ev) => stampaAdesso(m, ev.currentTarget) }, "Stampa adesso")] : null;
+    }
     if (e.stato === "stampata") return h("span", { class: "bollo attivo" }, "🖨 stampata");
     if (e.stato === "in_coda") return h("span", { class: "bollo da_completare" }, "🖨 in stampa…");
     const rotti = e.fogli.filter((f) => f.stato === "errore");
@@ -468,7 +482,7 @@ export async function vistaConto(env) {
   // il conto con sconti, abbuoni e incasso resta a portata di dito senza scorrere. Si apre toccandola. Se una comanda
   // (o una portata chiamata) non è uscita in stampa la tendina si apre da sola: quell'avviso non deve restare nascosto.
   const pezziInviati = c.righe.reduce((n, r) => n + Math.max(0, r.qta - r.tolte), 0);
-  const nonStampata = comande.some((righe) => righe && stampa.esitoDi(righe[0].evento_id, coda).stato === "errore")
+  const nonStampata = mai.length > 0 || comande.some((righe) => righe && stampa.esitoDi(righe[0].evento_id, coda).stato === "errore")
     || c.chiamate.some((x) => stampa.esitoDi(x.evento_id, coda).stato === "errore");
   const inviate = c.righe.length ? h("details", Object.assign({ class: "tendina inviate", ontoggle: (ev) => { if (!nonStampata) inviateAperte = ev.currentTarget.open; } }, inviateAperte || nonStampata ? { open: "" } : {}),
     h("summary", {}, h("strong", {}, "Già inviate"), h("span", { class: "nota" }, pezziInviati + (pezziInviati === 1 ? " piatto" : " piatti") + (nonStampata ? " · 🖨 una stampa non è uscita" : "")), h("span", { class: "numero" }, euro(c.totale))),

@@ -145,6 +145,26 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     return lettura;
   }
 
+  // Una comanda o i suoi fogli di stampa non si devono perdere per un inciampo dell'archivio. Quando l'archivio
+  // risponde con un errore suo (tempo scaduto, sovraccarico: «L'archivio ha risposto con un errore (57014)», visto il
+  // 29/12/2026 su un tablet a servizio in corso) si riprova altre due volte, a mezzo secondo e a un secondo.
+  // Le righe hanno già la loro identità: se un tentativo dopo il primo trova «esiste già», vuol dire che il primo era
+  // andato a buon fine anche se la risposta era un errore, e va bene così (gia = le righe com'erano state mandate).
+  // Senza rete non c'entra: lì la riga va in coda sul dispositivo, come sempre. Un rifiuto vero (permesso, dato) esce subito.
+  async function conRiprova(scrivi, gia) {
+    let ultimo = null;
+    for (let giro = 0; giro < 3; giro += 1) {
+      if (giro) await new Promise((ok) => setTimeout(ok, 500 * giro));
+      try { return await scrivi(); }
+      catch (e) {
+        if (giro && e && e.tipo === "doppione") return gia;
+        if (!e || e.tipo !== "altro") throw e;
+        ultimo = e;
+      }
+    }
+    throw ultimo;
+  }
+
   // Il registro della cassa: finché nella copia non entra una riga nuova si ridà LO STESSO elenco (lo stesso oggetto),
   // così chi ne ricava ordine e conti (pos/regole.js) riconosce che non è cambiato niente e non rifà il lavoro.
   // Chi lo riceve non lo deve modificare: se gli serve un altro ordine se ne fa una copia.
@@ -754,7 +774,7 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Una riga nuova nel registro della cassa (vedi pos.evento). Non si modifica e non si cancella.
     async registraEvento(ev, dispositivo) {
       const riga = Object.assign({ id: nuovoId(), autore_id: archivio.utente().id, dispositivo: dispositivo || "" }, qui, ev); // ev.id, se c'è, vale
-      return (await archivio.inserisci("cassa_eventi", riga))[0];
+      return (await conRiprova(() => archivio.inserisci("cassa_eventi", riga), [riga]))[0];
     },
 
     // ----- stampanti e coda di stampa (vedi pos/stampa.js e 0025_stampa.sql) -----
@@ -769,7 +789,9 @@ export function creaDati(archivioVero, ristoranteId, copia, spazio, opz) {
     // Mette dei fogli in coda: li stamperà la centralina. fogli = righe già pronte (stampa.inCoda).
     async accodaStampe(fogli) {
       if (!fogli.length) return [];
-      return archivio.inserisci("stampe_coda", fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f)));
+      // le identità si decidono UNA volta: se si riprova, gli stessi fogli non possono entrare due volte
+      const righe = fogli.map((f) => Object.assign({ id: nuovoId(), autore_id: archivio.utente().id }, qui, f));
+      return conRiprova(() => archivio.inserisci("stampe_coda", righe), righe);
     },
     // Il reparto di cassa di un piatto (vedi pos/reparti.js): vale solo per la cassa. Vuoto = torna alla categoria.
     // Il nome corto di un piatto per la cassa e le comande di cucina (vedi 0038). Vuoto = si usa il nome del piatto.

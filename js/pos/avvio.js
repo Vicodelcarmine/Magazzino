@@ -2358,9 +2358,14 @@ let inStampa = 0;      // fogli ancora in coda
 let nonStampate = 0;   // fogli di comande di conti ancora aperti che non sono usciti: si vede in testata, su ogni schermata
 async function contaNonStampate(eventi) {
   try {
-    const aperti = new Set(Array.from(regole.conti(eventi).values()).filter((c) => c.stato === "aperto").map((c) => c.id));
-    const ultimi = stampa.statoStampe((await ctx.dati.stampe(inStampa > 0)).filter((f) => aperti.has(f.conto_id)));
-    nonStampate = ultimi.filter((f) => f.stato === "errore").length;
+    const contiAperti = Array.from(regole.conti(eventi).values()).filter((c) => c.stato === "aperto");
+    const aperti = new Set(contiAperti.map((c) => c.id));
+    const tutta = await ctx.dati.stampe(inStampa > 0);
+    const ultimi = stampa.statoStampe(tutta.filter((f) => aperti.has(f.conto_id)));
+    // oltre ai fogli andati in errore, contano le comande salvate che in stampa non sono MAI andate (stampa.maiStampate)
+    let mai = 0;
+    try { const stampanti = await ctx.dati.stampanti(); mai = contiAperti.reduce((n, c) => n + stampa.maiStampate(c, tutta, stampanti).reduce((k, m) => k + m.fogli.length, 0), 0); } catch (e) { mai = 0; }
+    nonStampate = ultimi.filter((f) => f.stato === "errore").length + mai;
     inStampa = ultimi.filter((f) => f.stato === "da_stampare").length;
   } catch (e) { nonStampate = 0; inStampa = 0; }
 }

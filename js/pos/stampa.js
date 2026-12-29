@@ -260,6 +260,30 @@ export function statoStampe(coda) {
   });
   return Array.from(ultimi.values());
 }
+// Le comande di un conto che dovevano andare in stampa e non ci sono MAI andate: nel registro la comanda c'è, ma nella
+// coda di stampa non c'è nessun suo foglio. Succede se, salvata la comanda, la richiesta di stampa va storta: prima
+// restava solo un messaggio rosso che spariva, e in cucina non arrivava niente senza che nessuno lo sapesse.
+// tutta = la coda di stampa INTERA (non solo di questo conto: dopo un'unione di tavoli i fogli portano il conto di prima).
+// Una comanda appena partita si lascia stare per mezzo minuto: i suoi fogli possono essere ancora in viaggio.
+// Restituisce [{ riferimento, numero, fogli }] con i fogli già pronti da mandare.
+export const ATTESA_STAMPA = 30000;
+export function maiStampate(conto, tutta, stampanti, adesso) {
+  if (!(stampanti || []).some((s) => s.attiva !== false && s.attiva !== 0)) return [];
+  const mandate = new Set((tutta || []).map((f) => f.riferimento));
+  const per = new Map();
+  ((conto && conto.righe) || []).forEach((r) => { if (!r.evento_id) return; if (!per.has(r.evento_id)) per.set(r.evento_id, []); per.get(r.evento_id).push(r); });
+  const out = [], ora = adesso || Date.now();
+  per.forEach((righe, riferimento) => {
+    if (mandate.has(riferimento)) return;
+    const quando = Date.parse(righe[0].inviata_il);
+    if (Number.isNaN(quando) || ora - quando < ATTESA_STAMPA) return;
+    const vive = righe.filter((r) => r.qta - (r.tolte || 0) > 0).map((r) => Object.assign({}, r, { qta: r.qta - (r.tolte || 0) }));
+    if (!vive.length) return;
+    const f = fogliComanda({ tavolo: conto.tavolo, numero: righe[0].comanda, righe: vive }, conto, { nome: righe[0].inviata_da || "" }, righe[0].inviata_il, stampanti);
+    if (f.fogli.length) out.push({ riferimento: riferimento, numero: righe[0].comanda, fogli: f.fogli });
+  });
+  return out;
+}
 // Per una comanda: tutto stampato / in coda / qualcosa non è uscito.
 export function esitoDi(riferimento, coda) {
   const suoi = statoStampe(coda).filter((f) => f.riferimento === riferimento);
