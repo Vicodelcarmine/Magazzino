@@ -265,7 +265,7 @@ export function statoStampe(coda) {
 // restava solo un messaggio rosso che spariva, e in cucina non arrivava niente senza che nessuno lo sapesse.
 // tutta = la coda di stampa INTERA (non solo di questo conto: dopo un'unione di tavoli i fogli portano il conto di prima).
 // Una comanda appena partita si lascia stare per mezzo minuto: i suoi fogli possono essere ancora in viaggio.
-// Restituisce [{ riferimento, numero, fogli }] con i fogli già pronti da mandare.
+// Restituisce [{ riferimento, numero (comanda) oppure portata (turno chiamato), fogli }] con i fogli già pronti da mandare.
 export const ATTESA_STAMPA = 30000;
 export function maiStampate(conto, tutta, stampanti, adesso) {
   if (!(stampanti || []).some((s) => s.attiva !== false && s.attiva !== 0)) return [];
@@ -281,6 +281,15 @@ export function maiStampate(conto, tutta, stampanti, adesso) {
     if (!vive.length) return;
     const f = fogliComanda({ tavolo: conto.tavolo, numero: righe[0].comanda, righe: vive }, conto, { nome: righe[0].inviata_da || "" }, righe[0].inviata_il, stampanti);
     if (f.fogli.length) out.push({ riferimento: riferimento, numero: righe[0].comanda, fogli: f.fogli });
+  });
+  // Lo stesso per le portate chiamate («via turno 2»): il talloncino che non è mai entrato in coda. Si rifà coi piatti
+  // di quella portata che sono sul tavolo adesso; se non ne resta nessuno da far partire, non c'è niente da segnalare.
+  ((conto && conto.chiamate) || []).forEach((x) => {
+    if (!x.evento_id || mandate.has(x.evento_id)) return;
+    const quando = Date.parse(x.il);
+    if (Number.isNaN(quando) || ora - quando < ATTESA_STAMPA) return;
+    const f = fogliTurno(conto, x.portata, { nome: x.da || "" }, x.il, stampanti);
+    if (f.fogli.length) out.push({ riferimento: x.evento_id, portata: x.portata, fogli: f.fogli });
   });
   return out;
 }
