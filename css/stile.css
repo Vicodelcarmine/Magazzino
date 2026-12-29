@@ -231,6 +231,8 @@ nav.categorie .reparto-tasto.ordina-reparti { border-style: dashed; opacity: .85
 .ordina-riga { align-items: center; justify-content: space-between; flex-wrap: nowrap; padding: .4rem .7rem; }
 .ordina-riga .dose { flex-wrap: nowrap; }
 .ordina-riga .dose button { min-width: 3.2rem; min-height: 2.8rem; font-size: 1.2rem; font-weight: 800; }
+/* Tablet delle comande: tornati in sala dopo l'invio, la conferma si legge da lontano */
+.conferma-invio { margin: .6rem 16px 0; padding: .7rem .9rem; border: 2px solid var(--accento); border-radius: var(--raggio); background: #0f3527; color: var(--accento); font-weight: 800; font-size: 1.15rem; text-align: center; }
 /* Tablet delle comande: la legenda dei colori è una riga sola, che si apre toccandola */
 details.legenda-chiusa { margin: .4rem 0 0; font-size: .85rem; }
 details.legenda-chiusa > summary { display: flex; align-items: center; gap: .15rem; min-height: 2rem; list-style: none; cursor: pointer; color: var(--tenue); }

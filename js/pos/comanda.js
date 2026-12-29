@@ -217,6 +217,9 @@ export async function vistaConto(env) {
     const idComanda = nuovoId(), adesso = new Date().toISOString();
     const ev = Object.assign(regole.evento("comanda_inviata", c.id, dati, chi, null, adesso), { id: idComanda });
     const ok = await env.scrivi(ev, async () => {
+      // La comanda è scritta. Sui tablet si torna subito alla sala (lo decide chi ci ha aperti, vedi dopoInvio in
+      // pos/avvio.js): si fa PRIMA di stampare, così ci si torna anche se una stampante dà errore, e l'errore si legge lì.
+      if (typeof env.dopoInvio === "function") env.dopoInvio(dati);
       const stampanti = await ctx.dati.stampanti();
       if (!stampanti.some((s) => s.attiva !== false && s.attiva !== 0)) return;   // nessuna stampante preparata: la comanda resta solo a schermo
       const f = stampa.fogliComanda(dati, c, chi, adesso, stampanti);

@@ -2352,6 +2352,7 @@ async function vistaRegistro() {
   ];
 }
 
+let conferma = null;   // { testo, fino }: «✓ Comanda inviata…», in sala sui tablet, per una dozzina di secondi
 let disegnando = 0;    // ridisegni in corso
 let inStampa = 0;      // fogli ancora in coda
 let nonStampate = 0;   // fogli di comande di conti ancora aperti che non sono usciti: si vede in testata, su ogni schermata
@@ -2380,12 +2381,19 @@ async function disegna() {
       try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
       else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
+        // Sui tablet delle comande, inviata la comanda si torna alla sala con la conferma scritta: così si è sicuri
+        // che è partita, e il tavolo non resta aperto sotto le dita (deciso dal titolare il 29/12/2026).
+        dopoInvio: soloComande() ? (dati) => { const pezzi = (dati.righe || []).reduce((n, r) => n + (Number(r.qta) || 0), 0);
+          vista = "sala"; contoAperto = null;
+          conferma = { testo: "✓ Comanda inviata · tavolo " + c.tavolo + " · " + pezzi + (pezzi === 1 ? " piatto" : " piatti"), fino: Date.now() + 12000 }; } : null,
         azioniTavolo: () => foglioConto(null, c, s), incassa: soloComande() ? null : () => foglioIncasso(c), tastoTurno: () => tastoTurno(c), azioniConto: () => azioniConto(c, codaLettori), totale: cifre(c).totale, foglio: foglio, chiudiFoglio: chiudiFoglio, conPermesso: conPermesso, scrivi: scrivi, ridisegna: disegna });
     }
     if (!corpo) corpo = vista === "registro" ? await vistaRegistro() : await vistaSala();
     if (mio !== giro || !chi) return;
     ultimoRinfresco = Date.now();
-    mostra(h("div", { class: "pos-pagina" }, testata(), avviso ? h("p", { class: "errore", role: "alert" }, avviso) : null, h("main", {}, corpo)));
+    const fatta = conferma && Date.now() < conferma.fino && vista === "sala" ? conferma.testo : "";
+    if (conferma && !fatta) conferma = null;
+    mostra(h("div", { class: "pos-pagina" }, testata(), fatta ? h("p", { class: "conferma-invio", role: "status" }, fatta) : null, avviso ? h("p", { class: "errore", role: "alert" }, avviso) : null, h("main", {}, corpo)));
   } catch (e) { guasto(e); } finally { disegnando -= 1; }
 }
 
