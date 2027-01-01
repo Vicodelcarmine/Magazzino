@@ -446,10 +446,14 @@ function foglioSconto(c, opz) {
       let dati;
       try { dati = regole.datiAbbuono(c, imp, togli.value, tondo.value); } catch (e) { erroreAbbuono.textContent = e.message; return; }
       conPermesso("sconti", "Abbuono di " + euro(dati.importo) + " sul tavolo " + c.tavolo + ": paga " + euro(dati.dopo), (a) =>
-        scrivi(regole.evento("abbuono_messo", c.id, dati, chi, a || autorizza)));
+        salva(regole.evento("abbuono_messo", c.id, dati, chi, a || autorizza)));
     }
     const corpo = h("div", {});
-    const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioSconto(f, { autorizzato: true, autorizza: autorizza, detto: detto }); };
+    // dopo(): da dove si è arrivati. Dalla finestra dell'incasso si passa «dopo», e messo (o tolto) lo sconto ci si
+    // torna da soli, col conto aggiornato: non serve più chiudere, rientrare nel tavolo e riaprire l'incasso.
+    const dopo = opz && typeof opz.dopo === "function" ? opz.dopo : null;
+    const salva = (ev) => scrivi(ev).then(async (ok) => { if (ok && dopo) await dopo(); return ok; });
+    const riapri = async (detto) => { const f = await contoFresco(c.id); if (f && f.stato === "aperto") foglioSconto(f, { autorizzato: true, autorizza: autorizza, detto: detto, dopo: dopo }); };
     const imp = prezzoC();
     function conferma() {
       errore.textContent = "";
@@ -458,7 +462,7 @@ function foglioSconto(c, opz) {
       try { dati = regole.datiSconto(c, libera ? "altro" : motivo, libera ? Number(String(altra.value).trim().replace(",", ".")) : percento, persone); }
       catch (e) { errore.textContent = e.message; return; }
       // Messo lo sconto la finestra si chiude: nel conto c'è la riga dello sconto, e toccandola si torna qui per scegliere i piatti.
-      const fai = (a) => scrivi(regole.evento("sconto_messo", c.id, dati, chi, a || autorizza));
+      const fai = (a) => salva(regole.evento("sconto_messo", c.id, dati, chi, a || autorizza));
       // Una percentuale scritta a mano è uno sconto a mano: serve il suo permesso.
       if (libera) return conPermesso("sconti", "Sconto a mano del " + dati.percento + "% sul tavolo " + c.tavolo, fai);
       fai(null);
@@ -478,6 +482,7 @@ function foglioSconto(c, opz) {
     function ridisegna() {
       const k = cifre(c);
       corpo.replaceChildren(h("div", {},
+        dopo ? h("div", { class: "azioni" }, h("button", { type: "button", onclick: () => { chiudiFoglio(); dopo(); } }, "‹ Torna all'incasso")) : null,
         opz && opz.detto ? h("p", { class: "nota" }, "✓ " + opz.detto) : null,
         c.sconto || k.abbuono > 0 ? h("ul", { class: "voci" }, h("li", { class: "voce" }, h("span", {}, "Adesso: " + regole.scontoInParole(c)), h("strong", {}, "− " + euro(k.sconto))),
           h("li", { class: "voce totale" }, h("span", {}, "Totale del conto"), h("strong", {}, euro(k.totale)))) : null,
@@ -487,7 +492,7 @@ function foglioSconto(c, opz) {
         erroreAbbuono,
         h("div", { class: "azioni" }, h("button", { type: "button", class: "primario", onclick: mettiAbbuono }, k.abbuono > 0 ? "Cambia l'abbuono" : "Metti l'abbuono"),
           k.abbuono > 0 ? h("button", { type: "button", class: "pericolo", onclick: () =>
-            scrivi(regole.evento("abbuono_tolto", c.id, { tavolo: c.tavolo, importo: c.abbuono.importo }, chi, autorizza)) }, "Togli l'abbuono") : null),
+            salva(regole.evento("abbuono_tolto", c.id, { tavolo: c.tavolo, importo: c.abbuono.importo }, chi, autorizza)) }, "Togli l'abbuono") : null),
         h("h4", {}, "Sconto in percentuale"),
         proposta ? h("div", { class: "scheda" }, h("p", {}, h("strong", {}, "Sconto proposto: " + regole.MOTIVI_SCONTO[proposta.motivo] + " " + proposta.percento + "%")),
           h("p", { class: "nota" }, "Dal premio: «" + proposta.testo + "». Leggi le condizioni (fino a quante persone, cosa è escluso) e correggi qui sotto se serve, poi conferma.")) : null,
@@ -504,7 +509,7 @@ function foglioSconto(c, opz) {
         h("button", { type: "button", class: "primario grande", onclick: conferma }, c.sconto ? "Cambia lo sconto" : "Metti lo sconto"),
         c.sconto ? [
           h("div", { class: "azioni" }, h("button", { type: "button", class: "pericolo", onclick: () =>
-            scrivi(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)) }, "Togli lo sconto")),
+            salva(regole.evento("sconto_tolto", c.id, { tavolo: c.tavolo, etichetta: c.sconto.etichetta }, chi, autorizza)) }, "Togli lo sconto")),
           h("h4", {}, "Su quali piatti"),
           h("p", { class: "nota" }, "In verde i piatti scontati. Bevande, coperto, aggiunte, specialità e menu del giorno non si scontano mai. Gli altri piatti (anche le baby, che restano fuori da sole) si cambiano a mano toccandoli."),
           h("div", { class: "scelte" }, c.righe.filter((r) => regole.paganti(r) > 0).map(piatto))] : null));
@@ -1242,6 +1247,14 @@ function disegnaIncasso(c0, autorizza, opz) {
         h("p", { class: "nota" }, "Totale " + euro(k.totale) + (aperto() ? (c.pagato ? " · pagati " + euro(c.pagato) : "") + " · restano " + euro(resta()) : " · tutto pagato")),
         aperto() && giornata.cartaGiaPresa(c) ? h("p", { class: "avviso-carta", role: "alert" }, "⚠ L'incasso annullato di questo tavolo era già passato: " + giornata.cartaInParole(giornata.cartaGiaPresa(c))
           + ". Se quei soldi non sono stati rimborsati, non rimandare l'importo al lettore: scegli un lettore «a mano».") : null),
+      // Lo sconto o l'abbuono si decidono spesso QUI, guardando il totale: il tasto apre la finestra dello sconto e,
+      // messo lo sconto, si torna a questa schermata com'era (stessa scheda, stesso modo di pagare) col totale nuovo.
+      aperto() ? h("button", { type: "button", class: "leggero", disabled: S.lavoro || S.attese.size > 0, onclick: () => { clearInterval(orologio);
+        foglioSconto(c, { dopo: async () => { const f = await contoFresco(contoId);
+          // il totale può essere cambiato: i soldi ricevuti e il resto scritti prima non valgono più
+          S.ricevuti = null; S.resto = null; S.errore = ""; S.cartaVista = false;
+          if (f && f.stato === "aperto") foglioIncasso(f, { autorizzato: true, autorizza: autorizza, sessione: S }); } }); } },
+        c.sconto || c.abbuono ? "％ Cambia sconto o abbuono" : "％ Sconto o abbuono") : null,
       conFiscale && fiscale.pagamentiDi(c).length ? h("button", { type: "button", class: "leggero", onclick: () => { clearInterval(orologio); foglioScontrino(contoId); } }, "🧾 Scontrini…") : null,
       h("button", { type: "button", onclick: esci }, aperto() ? "Chiudi" : "Torna in sala"));
     // Si stanno scrivendo i dati del cliente: il modulo resta fermo dov'è (ridisegnarlo toglierebbe la tastiera).
