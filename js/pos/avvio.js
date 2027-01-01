@@ -797,6 +797,10 @@ function disegnaIncasso(c0, autorizza, opz) {
   let c = c0, codaF = [], impronta = "", uscita = null;
   const libero = campoSoldi({ placeholder: "importo", "aria-label": "Importo da incassare", value: S.libero });
   const altro = campoSoldi({ placeholder: "0,00", "aria-label": "Soldi ricevuti dal cliente", class: "corto", enterkeyhint: "done" });
+  // Alla romana in più di 12: il numero si scrive. Il campo nasce una volta sola, così non perde ciò che si sta
+  // scrivendo quando la finestra si ridisegna da sola.
+  const altreQuote = h("input", { type: "text", inputmode: "numeric", maxlength: "2", autocomplete: "off", placeholder: "altro numero", "aria-label": "In quante quote, se più di 12", class: "corto", enterkeyhint: "done" });
+  altreQuote.addEventListener("input", () => { altreQuote.value = altreQuote.value.replace(/[^0-9]/g, ""); });
   const restoVivo = h("p", { class: "resto", role: "status" });   // si aggiorna mentre si scrive, senza ridisegnare
   const numero = (campo) => { const n = Number(String(campo.value).trim().replace(",", ".")); return String(campo.value).trim() === "" || Number.isNaN(n) ? null : n; };
   libero.addEventListener("input", () => { S.libero = libero.value; piede(); });
@@ -1061,6 +1065,12 @@ function disegnaIncasso(c0, autorizza, opz) {
     return [
       h("p", { class: "nota" }, "In quante quote uguali? Ogni quota è un «Pasto completo»."),
       h("div", { class: "tastierino coperti" }, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => h("button", { type: "button", class: "tasto-cifra" + (c.divisione && c.divisione.quote === n ? " scelto" : ""), onclick: () => dividi(n) }, String(n)))),
+      // oltre le 12 (una tavolata): si scrive il numero, da 2 a 99
+      h("div", { class: "dose" }, altreQuote, h("button", { type: "button", onclick: () => {
+        const n = Number(String(altreQuote.value).trim());
+        if (!Number.isInteger(n) || n < 2 || n > 99) { S.errore = "Scrivi in quante quote dividere: un numero da 2 a 99."; return ridisegna(); }
+        altreQuote.value = ""; dividi(n);
+      } }, "Dividi"), c.divisione && c.divisione.quote > 12 ? h("span", { class: "nota" }, "ora è diviso in " + c.divisione.quote) : null),
       c.divisione ? h("div", { class: "azioni" }, h("button", { type: "button", class: "leggero", onclick: () => dividi(0) }, "Non dividere più")) : null];
   }
   function chiPaga() {
@@ -2197,8 +2207,9 @@ async function controllaChiusura() {
   }, 1000);
 }
 
-// La legenda dei colori dei tavoli. Sulla cassa sta sempre aperta. Sui tablet delle comande è una riga sola (i pallini
-// e «Legenda») che si apre toccandola: lì lo spazio serve ai tavoli. Resta com'era lasciata finché non si cambia persona.
+// La legenda dei colori dei tavoli è una riga sola (i pallini e «Legenda dei colori») che si apre toccandola: lo spazio
+// serve ai tavoli. Prima sui tablet, dall'1/1/2027 anche sulla cassa: sul PC del locale, aperta, si accavallava.
+// Resta com'era lasciata finché non si ricarica la cassa.
 let legendaAperta = false;
 function legendaSala() {
   const P = (classe) => h("span", { class: "pallino " + classe });
@@ -2206,7 +2217,6 @@ function legendaSala() {
     P("attesa-2"), "2ª da chiamare", P("attesa-3"), "3ª da chiamare", P("caffe"), "al caffè",
     P("thefork"), "TheFork", P("nostro"), "prenotazione o buono nostro",
     h("span", { class: "nota" }, " · tocco lungo sul tavolo: invia il turno, sposta, unisci")];
-  if (!soloComande()) return h("p", { class: "legenda" }, voci);
   return h("details", Object.assign({ class: "legenda-chiusa", ontoggle: (ev) => { legendaAperta = ev.currentTarget.open; } }, legendaAperta ? { open: "" } : {}),
     h("summary", {}, ["ritardo-invio", "ritardo-portata", "attesa-2", "attesa-3", "caffe", "thefork", "nostro"].map(P), h("span", {}, "Legenda dei colori")),
     h("p", { class: "legenda" }, voci));
