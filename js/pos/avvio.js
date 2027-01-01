@@ -24,6 +24,7 @@ import * as fiscale from "./fiscale.js";
 import * as fatture from "./fatture.js";
 import * as cruscotto from "./cruscotto.js";
 import * as registro from "./registro.js";
+import * as tastiNumeri from "./tastierino.js";   // «tastierino» qui è già il tastierino del codice personale
 import { immagineQR } from "../qr.js";
 
 const radice = document.getElementById("app");
@@ -2432,4 +2433,6 @@ async function disegna() {
 }
 
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js").catch(() => { /* si lavora lo stesso */ }); } catch (e) { /* si lavora lo stesso */ } }
+// Il tastierino dei numeri a schermo (vedi tastierino.js): sul PC della cassa Windows non apre la sua tastiera da solo.
+try { tastiNumeri.accendi(window); } catch (e) { /* senza tastierino la cassa lavora lo stesso, con la tastiera del dispositivo */ }
 parti();

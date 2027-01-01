@@ -225,6 +225,16 @@ nav.secondario { margin-top: -.4rem; }
 .riga.allarme { border-color: var(--allarme); }
 /* Il registro della cassa: ciò che è stato cancellato o regalato si riconosce dal bordo, senza leggere */
 .riga.cancellato { border-color: var(--allarme); border-left: 7px solid var(--allarme); background: #2a1512; }
+/* Il tastierino dei numeri a schermo (pos/tastierino.js): in basso a destra, sopra ogni finestra. Tasti grandi, da dito. */
+.tastierino-numeri { position: fixed; right: 12px; bottom: 12px; z-index: 60; display: grid; grid-template-columns: repeat(3, 4.6rem); gap: .4rem;
+  padding: .6rem; background: var(--carta); border: 2px solid var(--bordo-tasto); border-radius: var(--raggio); box-shadow: 0 8px 30px rgba(0, 0, 0, .6); }
+.tastierino-numeri[hidden] { display: none; }
+.tastierino-numeri.a-sinistra { right: auto; left: 12px; }
+.tastierino-numeri.in-alto { bottom: auto; top: 12px; }
+.tastierino-numeri .tn-tasto { min-height: 3.6rem; padding: 0; font-size: 1.5rem; font-weight: 800; border-width: 2px; border-radius: 12px; }
+.tastierino-numeri .tn-tasto.tn-leggero { font-size: 1.2rem; color: var(--tenue); }
+.tastierino-numeri .tn-tasto.tn-invio { font-size: 1.05rem; background: var(--accento); border-color: var(--accento); color: var(--accento-testo); }
+.tastierino-numeri .tn-tasto:disabled { opacity: .3; }
 /* Ordinare i reparti della cassa: una riga per reparto, con le due frecce grandi a destra */
 nav.categorie .reparto-tasto.ordina-reparti { border-style: dashed; opacity: .85; }
 .ordina-lista { margin: .5rem 0; padding: 0; }
