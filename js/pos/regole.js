@@ -3,7 +3,7 @@
 // Tutto ciò che succede in cassa è una riga del registro (cassa_eventi), che non si modifica e non si
 // cancella. Lo stato dei tavoli e dei conti NON è scritto da nessuna parte: si ricava dal registro.
 import { pulisci } from "../numeri.js";
-import { nomeCassa } from "./reparti.js";
+import { nomeCassa, repartoDi } from "./reparti.js";
 
 // ----- permessi: ciò che il titolare accende e spegne, persona per persona -----
 // [chiave, cosa permette, acceso di serie per un cameriere]
@@ -214,6 +214,8 @@ export function rigaDaPiatto(piatto, opz) {
     // del menu del giorno (vedi giorno.js): non entra MAI negli sconti. Il segno viaggia con la riga, perché il piatto
     // del giorno non sta nel magazzino e domani può non esserci più: senza segno la riga sembrerebbe un primo qualunque.
     ...(piatto.del_giorno === true ? { del_giorno: true } : {}),
+    // da bere (vedi piattoDaBere): non entra MAI negli sconti, anche quando la sua categoria del magazzino non lo dice.
+    ...(piattoDaBere(piatto) ? { bere: true } : {}),
   };
 }
 // Due righe «uguali» (stesso piatto fatto allo stesso modo) nella bozza diventano una sola con le quantità sommate.
@@ -268,7 +270,7 @@ export function datiComanda(conto, bozza, nuovoId) {
     senza: (r.senza || []).map((x) => ({ id: x.id, nome: x.nome })), baby: r.baby === true,
     aggiunte: (r.aggiunte || []).map((a) => ({ piatto_id: a.piatto_id, nome: a.nome, nome_intero: a.nome_intero || "", prezzo: soldi(a.prezzo) })),
     nota: r.nota || "", uscita: r.uscita || 1, fine: r.fine === true, speciale: r.speciale === true,
-  }, Number(r.etti) > 0 ? { etti: Math.round(Number(r.etti)) } : {}, r.del_giorno === true ? { del_giorno: true } : {}));
+  }, Number(r.etti) > 0 ? { etti: Math.round(Number(r.etti)) } : {}, r.del_giorno === true ? { del_giorno: true } : {}, r.bere === true ? { bere: true } : {}));
   if (!righe.length) throw new Error("La comanda è vuota.");
   return { tavolo: conto.tavolo, numero: (conto.comande || 0) + 1, righe: righe };
 }
@@ -581,12 +583,26 @@ export function categoriaScontabile(categoria, scontabili) {
   if (scontabili) return scontabili.has(k);
   return !/conserv/.test(k);
 }
+// È una cosa da bere? Non basta la categoria del magazzino: l'acqua in un tavolo risultava scontata (visto dal titolare
+// il 2/1/2027) perché la sua voce non stava in una categoria «di bevande» — una voce «senza merce» nata dalla cassa
+// di prima, o una categoria scelta a mano. Si guarda quindi, nell'ordine: la categoria (come prima), il REPARTO in cui
+// sta in cassa (Bevande, Birre, Vini, Aperitivi e cocktail, Caffè e amari), e per l'acqua anche il nome.
+// Il nome si guarda solo all'inizio e solo per l'acqua («Acqua naturale», «1/2 acqua gassata»): un «Risotto al vino»
+// o un'«Orata all'acqua pazza» restano piatti.
+const REPARTO_DA_BERE = /bevand|bibit|analcolic|birr|vin[oi]|cocktail|aperitiv|caff|amar[oi]|liquor|drink|spumant/;
+export function piattoDaBere(piatto) {
+  if (!piatto) return false;
+  if (categoriaMaiScontata(piatto.categoria) && !/aggiunt/.test(minuscolo(piatto.categoria))) return true;
+  if (REPARTO_DA_BERE.test(minuscolo(repartoDi(piatto)))) return true;
+  return /^(\d+\s*\/\s*\d+\s+)?acqua(\s|$)/.test(minuscolo(piatto.nome));
+}
 // Una riga che non entra mai negli sconti: una bevanda, un'aggiunta, una specialità (la stellina) o un piatto del menu
 // del giorno (deciso dal titolare il 29/12/2026: con TheFork al 50% si scontava anche quello, perché nella comanda
 // risultava un «primo» come gli altri). Vale il divieto fisso: nemmeno una scelta a mano del cassiere, anche già
 // scritta nel registro, la fa scontare. Il coperto non è una riga: sta fuori dagli sconti per costruzione.
 // Il segno «del_giorno» c'è sulle comande partite dalla 0.97.7 in poi: i conti di prima restano com'erano.
-export function rigaMaiScontata(r) { return r.speciale === true || r.del_giorno === true || categoriaMaiScontata(r.categoria); }
+// Il segno «bere» c'è sulle comande partite dalla 0.97.15 in poi, come «del_giorno»: niente cambia all'indietro.
+export function rigaMaiScontata(r) { return r.speciale === true || r.del_giorno === true || r.bere === true || categoriaMaiScontata(r.categoria); }
 // Perché una riga non si sconta mai, in una parola (per dirlo a chi è in cassa).
 export function motivoMaiScontata(r) { return r.del_giorno === true ? "menu del giorno" : r.speciale === true ? "specialità" : "bevanda"; }
 export function impostazioniConto(ristorante) { return { coperto: prezzoCoperto(ristorante), scontabili: scontabiliDi(ristorante) }; }
