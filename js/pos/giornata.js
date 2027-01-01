@@ -78,7 +78,8 @@ export function riepilogo(eventi, da, a) {
   (eventi || []).forEach((e) => {
     if (!dentro(e.avvenuto_il)) return;
     const d = datiDi(e);
-    if (e.tipo === "conto_annullato") { out.annullati.quanti += 1; out.annullati.valore = soldi(out.annullati.valore + (d.valeva || 0)); }
+    // un tavolo aperto e liberato senza ordinare (d.vuoto) non è un conto annullato da guardare
+    if (e.tipo === "conto_annullato" && d.vuoto !== true) { out.annullati.quanti += 1; out.annullati.valore = soldi(out.annullati.valore + (d.valeva || 0)); }
     if (e.tipo === "incasso_annullato") { out.incassiAnnullati.quanti += 1; out.incassiAnnullati.valore = soldi(out.incassiAnnullati.valore + (d.totale || 0)); }
     if (e.tipo === "incasso_veloce") {
       const quanto = soldi(d.importo || 0), l = d.lettore || "non indicato";
@@ -143,6 +144,7 @@ export function perPersona(eventi, da, a, nomi) {
     if (e.tipo === "conto_incassato") { p.incassi.quanti += 1; p.incassi.valore = soldi(p.incassi.valore + (d.totale || 0)); ultimoIncasso.set(e.conto_id, { chi: p, valore: soldi(d.totale || 0) }); delicato = false; }
     else if (e.tipo === "conto_pagamento") delicato = false;   // il conto si conta a chi lo chiude
     else if (e.tipo === "riga_tolta") { p.tolte.quante += Math.max(1, Math.round(Number(d.qta) || 1)); p.tolte.valore = soldi(p.tolte.valore + (d.valeva || 0)); }
+    else if (e.tipo === "conto_annullato" && d.vuoto === true) delicato = false;
     else if (e.tipo === "conto_annullato") { p.annullati.quanti += 1; p.annullati.valore = soldi(p.annullati.valore + (d.valeva || 0)); }
     else if (e.tipo === "incasso_annullato") {
       // Conta solo se ha annullato davvero un incasso (una riga ripetuta non fa niente), e quell'incasso non resta

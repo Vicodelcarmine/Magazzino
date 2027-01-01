@@ -980,6 +980,23 @@ export function sala(tavoli, eventi) {
   };
 }
 
+// ----- un tavolo aperto e lasciato vuoto -----
+// Un tavolo aperto (per sbaglio, o per guardare) su cui non è stato ordinato niente: nessuna comanda partita, nessun
+// pagamento, nessuna prenotazione o buono abbinato, nessuno sconto, nessun altro tavolo entrato dentro. Uscendo si
+// libera da solo, senza dover annullare il conto e dire perché (deciso dal titolare l'1/1/2027). La comanda scritta e
+// non ancora inviata la guarda chi chiama: sta sul dispositivo, non nel registro.
+export function contoVuoto(conto) {
+  return !!conto && conto.stato === "aperto" && !(conto.comande > 0) && !(conto.righe || []).length && !(conto.pagamenti || []).length
+    && !conto.prenotazione && !(conto.buoni || []).length && !conto.sconto && !conto.abbuono && !(conto.unitiDa || []).length;
+}
+// La riga che lo libera: è un conto annullato come gli altri (niente si cancella), ma col segno «vuoto», così non
+// conta fra le cancellazioni da guardare né fra i conti annullati della giornata e di chi l'ha fatto.
+export const MOTIVO_VUOTO = "Aperto senza ordinare";
+export function datiLiberaVuoto(conto) {
+  if (!contoVuoto(conto)) throw new Error("Su questo tavolo c'è già qualcosa: non si libera da solo.");
+  return { tavolo: conto.tavolo, motivo: MOTIVO_VUOTO, vuoto: true };
+}
+
 // ----- unire i tavoli -----
 // «1+2+3»: il nome di un tavolo grande, col suo tavolo per primo.
 const nomeGrande = (nomi) => nomi.filter(Boolean).filter((n, i, tutti) => tutti.indexOf(n) === i).join("+");
@@ -1039,6 +1056,7 @@ export function descrivi(e) {
       + " (" + (Array.isArray(d.righe) ? d.righe.length : 0) + " righe, " + (Number(d.coperti) || 0) + " coperti" + (d.valeva ? ", " + soldi(d.valeva).toFixed(2).replace(".", ",") + " €" : "") + ")";
     return (Array.isArray(d.uniti) && d.uniti.length) ? "Uniti i tavoli: " + (d.tavolo || "?") : "Separati i tavoli " + (d.da || "?") + ": resta il tavolo " + (d.tavolo || "?");
   }
+  if (e.tipo === "conto_annullato" && d.vuoto === true) return "Liberato il " + tav + ": aperto senza ordinare niente";
   if (e.tipo === "conto_annullato") return "Annullato il conto del " + tav + (d.motivo ? ": " + d.motivo : "") + (d.valeva ? " (valeva " + soldi(d.valeva).toFixed(2).replace(".", ",") + " €)" : "");
   if (e.tipo === "comanda_inviata") {
     const righe = Array.isArray(d.righe) ? d.righe : [];

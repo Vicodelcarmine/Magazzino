@@ -23,6 +23,8 @@ export const REGALATO = ["riga_offerta", "abbuono_messo"];
 // Quanto pesa una riga: "cancellato", "regalato" oppure "" (storia normale).
 export function peso(e) {
   if (!e) return "";
+  // un tavolo aperto e liberato senza ordinare niente non è una cancellazione: non c'era niente da cancellare
+  if (e.tipo === "conto_annullato" && datiDi(e).vuoto === true) return "";
   if (CANCELLATO.indexOf(e.tipo) >= 0) return "cancellato";
   if (REGALATO.indexOf(e.tipo) >= 0) return "regalato";
   return "";

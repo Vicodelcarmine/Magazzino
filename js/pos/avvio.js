@@ -2395,7 +2395,13 @@ async function disegna() {
       let codaLettori = [];
       try { codaLettori = await ctx.dati.pagamenti(); } catch (e) { codaLettori = []; }
       if (!c || c.stato !== "aperto") { vista = "sala"; contoAperto = null; }
-      else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c, torna: () => { vista = "sala"; contoAperto = null; disegna(); },
+      else corpo = await vistaConto({ ctx: ctx, chi: chi, conto: c,
+        // Tornando in sala da un tavolo su cui non si è ordinato niente (e senza una comanda scritta a metà), il tavolo
+        // si libera da solo: vedi regole.contoVuoto. Se la riga non si salva il tavolo resta aperto, come prima.
+        torna: () => { vista = "sala"; contoAperto = null;
+          let vuoto = false; try { vuoto = regole.contoVuoto(c) && !leggiBozza(c.id).length; } catch (e) { vuoto = false; }
+          if (!vuoto) return disegna();
+          return scrivi(regole.evento("conto_annullato", c.id, regole.datiLiberaVuoto(c), chi)); },
         // Sui tablet delle comande, inviata la comanda si torna alla sala con la conferma scritta: così si è sicuri
         // che è partita, e il tavolo non resta aperto sotto le dita (deciso dal titolare il 29/12/2026).
         dopoInvio: soloComande() ? (dati) => { const pezzi = (dati.righe || []).reduce((n, r) => n + (Number(r.qta) || 0), 0);
